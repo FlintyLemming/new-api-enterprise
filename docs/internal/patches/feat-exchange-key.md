@@ -9,6 +9,15 @@
 | 状态 | `internal-only` |
 | 上游 PR | 未提交 |
 
+## 2026-11-28 rc.52 核对
+
+继续保留，上游 rc.50–rc.52 仍无共享 SECRET 派生的 HMAC relay 凭据（`#8271` 里的 HMAC 仅用于插件加密工具）。
+
+- `service/quota.go` / `service/exchange_key_quota_test.go`：上游 `#8271` 将 `PreWssConsumeQuota` 签名改为返回 `(int, error)` 供请求插件 report 钩子读取扣费额度，合并保留 exchange-key 跳过 token 行查询的逻辑并同步返回 `(int, error)`，回归测试补齐双返回值接收。
+- `middleware/auth.go`：上游 `#8381`（`3a407cc9b`）让已删除账号的 API key 在 `GetUserCache` 返回 `gorm.ErrRecordNotFound` 时统一返回 401；`setupExchangeKey` 的 `GetUserCache` 分支同步补齐 `gorm.ErrRecordNotFound` 返回 `false`（401），消除删除窗口期误报 500 的边界。
+- `controller/option.go`、`model/option.go`：与上游请求插件实例配置守卫及 `LoadOptionsFromDatabase` 取并集。
+- `web/src/features/system-settings/security/__tests__/exchange-key-settings-section.test.tsx`：上游 `#6999` 移除 `happy-dom` 依赖改用 `jsdom`，测试改为直接使用 Vitest `jsdom` 全局环境，7 个用例全部通过。
+
 ## 2026-10-13 rc.44 核对
 
 继续保留。上游 rc.41 的「访问令牌」是面板管理 API 的具名 PAT（JWT 识别 + 作用域），不是 relay 凭据，与本功能不重叠；exchange key 不是 JWT，`TokenOrUserAuth` 不会把它误判为 PAT。

@@ -9,6 +9,10 @@
 | 状态 | `internal-only` |
 | 上游 PR | 未提交 |
 
+## 2026-11-28 rc.52 核对
+
+继续保留，上游 rc.50–rc.52 仍无等价 `x-anthropic-billing-header` 剥离开关；`#8271` 新增的 6 个内置请求插件（`auto-reasoning`、`content-moderation`、`image-compress`、`param-override`、`request-filter`、`request-redact`）均不包含该转换。`relaykit/relayconvert/internal/claude_messages/to_oai_chat_req.go` 与 `convmeta/options.go` 无上游变动；`relaykit/dto/channel_settings.go` 与上游 `RequestPlugins` 取并集；前端渠道抽屉自动合并。`relaykit` 独立构建与测试通过。
+
 ## 2026-10-13 rc.44 核对
 
 继续保留，上游仍无等价过滤。上游给 `ClaudeMessagesRequestToOpenAIChat` 加了 `ctx` 参数，两边都新增了 `to_oai_chat_req_test.go`（add/add 冲突），合并后保留全部内部用例并补 `context.Background()`。上游 rc.42 在 `relay/channel/ali/web_search.go` 为 DashScope 的 Anthropic 兼容端点主动注入 `x-anthropic-billing-header: cc_entrypoint=cli;`（原生 Claude 请求，不做 OpenAI chat 压平），与本开关只作用于 Claude→OpenAI chat 压平的路径不相交，互不影响。

@@ -4,7 +4,7 @@
 
 本分支（`internal-custom`）是**内部部署使用的长期定制分支**，上游的完整介绍、文档、部署指南请直接看[上游仓库](https://github.com/QuantumNous/new-api) 和 [官方文档](https://docs.newapi.ai/)。本 README 只介绍相对上游**改了什么、加了什么**。
 
-- 当前上游基线：`v1.0.0-rc.49`
+- 当前上游基线：`v1.0.0-rc.52`（独立审核 worktree `FlintyLemming/sync-upstream-audit`，待合入 `internal-custom`）
 - 完整改动台账：`docs/internal/`（仅存在于本分支）
 
 ## 相对上游的主要改动
@@ -29,29 +29,35 @@
 6. **中国大陆节假日峰谷计价（`is_workday`）**
    计费表达式新增 `is_workday(tz)`：法定节假日为非工作日，调休上班日为工作日，其余按周一至周五，可与 `hour()` 组合出"工作日 9–18 点高峰"一类规则。主节点每 6 小时从小米节假日 API 同步日历存入 options，拉取失败保留旧数据（可用 `HOLIDAY_CALENDAR_URL` / `HOLIDAY_CALENDAR_SYNC_ENABLED` 调整）；定价页和可视化编辑器同步支持"工作日状态"条件。
 
+7. **新用户默认订阅（`subscription_setting.new_user_plan_id`）**
+   新建账号（含 OIDC/OAuth SSO 自动建号、密码注册、微信、后台创建）在建号事务内自动发放管理员指定的默认订阅套餐（支持已停用套餐），并在订阅管理页「设置」入口配置；外层事务回滚时订阅同步回滚。
+
 ### 新增渠道开关
 
-7. **剥离 Claude 计费头（strip Claude billing headers）**
+8. **剥离 Claude 计费头（strip Claude billing headers）**
    Claude → 非 Claude 协议转换时，可选择在压平 system 文本时剥离 Claude Code 的计费相关头部，保住前缀缓存命中率。
 
-8. **渠道缓存语义声明（cache_prompt_token_semantic）**
+9. **渠道缓存语义声明（cache_prompt_token_semantic）**
    渠道级声明上游原始计费中 prompt 缓存的语义口径，作为计费/遥测前置声明供 Langfuse 追踪与统计使用。
 
-9. **对话内 system 消息内联（inline_claude_system_messages）**
+10. **对话内 system 消息内联（inline_claude_system_messages）**
    Claude Code 会在对话中途插入 `role: system` 消息（token 预算、环境更新等），DeepSeek 一类 chat template 会把所有 system 消息提到开头，导致每轮前缀变化、上游前缀缓存整段失效。开启后把对话中途的 system 消息改写为相邻 user 消息里的 `<system-reminder>` 块，保持前缀稳定。
+
+11. **渠道输出限速（output_tokens_per_second）**
+   算力紧张时用限制输出速度代替按次数拒绝请求。渠道设置每秒最多放出多少 token 后，上游仍全速读取，内容先缓存在内存里，再按设定速度逐个事件推给客户端，上游结束后剩余部分继续按速度放完。每个事件的 token 数按文本估算，计费仍以上游 usage 为准。可选对成功的非流式响应补足延迟（`output_pacing_non_stream`）；每条流的缓冲上限由 `OUTPUT_PACING_MAX_BUFFER_MB`（默认 16）控制。
 
 ### 修复与改进
 
-10. **日志耗时毫秒精度**
+12. **日志耗时毫秒精度**
    消费日志记录 `other.duration_ms`（毫秒级），日志表格、详情、移动端卡片和 CSV 导出优先使用它，旧日志回退秒级 `use_time`。
 
-11. **流式「完成后客户端断开」不再误记 client_gone**
+13. **流式「完成后客户端断开」不再误记 client_gone**
    Anthropic 流没有 `[DONE]`，扫描器要等上游 EOF。客户端在收到 `message_stop` 后、上游 EOF 前断开时，原逻辑记为 `client_gone` / `context canceled`，已完整交付并计费的请求被当作流式错误。现在若响应已完成则按 `eof` 正常结束；终止事件之前的断开仍记 `client_gone`。
 
 ### 构建与发布
 
-12. **镜像发布到本仓库 GHCR**
-   `docker-build.yml`（tag 触发）与 `docker-image-branch.yml`（手动指定分支）改推 `ghcr.io/<owner>/<repo>`，使用内置 `GITHUB_TOKEN` 登录，不依赖 Docker Hub secrets。
+14. **镜像发布到本仓库 GHCR**
+   `docker-build.yml`（tag 触发）与 `docker-image-branch.yml`（手动指定分支）改推 `ghcr.io/<owner>/<repo>`，使用内置 `GITHUB_TOKEN` 登录，不依赖 Docker Hub secrets；版本 tag 构建同时发布浮动镜像 `:internal-custom`。
 
 ## 分支模型
 

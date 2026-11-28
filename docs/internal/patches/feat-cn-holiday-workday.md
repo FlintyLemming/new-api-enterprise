@@ -9,6 +9,14 @@
 | 状态 | `internal-only`（未提交） |
 | 上游 PR | 未提交 |
 
+## 2026-11-28 rc.52 核对
+
+继续保留，上游 rc.50–rc.52 无中国大陆节假日/工作日计价函数。
+
+- `model/system_task.go`、`controller/system_task_handlers.go`、`web/src/features/system-info/constants.ts`：与上游 `#8271` 新增的 `channel_balance`、`system_task_cleanup` 及节点同步任务类型取并集，保留 `holiday_calendar_sync`。
+- `model/option.go`：移除上游已退役的 `StreamCacheQueueLength` 分支，保留 `cnholiday.OptionKey` 加载。
+- `pkg/billingexpr/compile.go`、`controller/misc.go` 自动合并，相关后端与前端测试通过。
+
 ## 为什么要这个改动
 
 计费表达式原本只能用 `hour()` / `weekday()` 等函数按时段计价，分不出中国大陆的法定节假日和调休上班日，峰谷计价会把春节等假期按工作日收高峰价，把调休的周六按周末收低谷价。

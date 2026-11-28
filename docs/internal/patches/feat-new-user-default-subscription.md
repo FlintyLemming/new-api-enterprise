@@ -11,6 +11,10 @@
 
 设计与实施计划：[设计](../../superpowers/specs/2026-11-17-new-user-default-subscription-design.md)、[计划](../../superpowers/plans/2026-11-17-new-user-default-subscription.md)。
 
+## 2026-11-28 rc.52 核对
+
+继续保留，上游 rc.50–rc.52 无新用户默认订阅赠送功能。`model/user.go` 上游 `00056f5db` 仅修改登录/重置密码的邮箱精确查找，未改动 `Insert` / `InsertWithTx`，亦无新增绕过建号入口的路径；`controller/subscription.go` 与前端订阅管理页无上游变动；`common/log_text.zh-CN.json` 与七语 locale 完成三方合并，相关测试通过。
+
 ## 为什么要这个改动
 
 8850 只开放 SSO（OIDC）登录，账号在首次登录时自动创建，但上游没有"新账号自动获得订阅"的能力，新用户拿不到「5小时150M套餐」（plan 2）。此前靠外部脚本在建号后几秒内调管理接口发放，脚本停掉后新用户（如 588、589 号）就没有订阅，只能管理员逐个手动发。改成内置功能后不再需要单独维护脚本。

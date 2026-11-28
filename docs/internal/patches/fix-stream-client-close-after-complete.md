@@ -9,6 +9,10 @@
 | 状态 | `upstream-pending`（未提交） |
 | 上游 PR | 未提交 |
 
+## 2026-11-28 rc.52 核对
+
+仍为「上游部分修复」，继续保留本地兜底分支。上游 rc.50–rc.52 未新增任何 `sr.Done()` 调用点（仍仅有 `relay/channel/dify/relay-dify.go:240` 与 `relay/channel/openai/relay_responses.go:98`），Claude `relay/channel/claude/relay-claude.go:109` / `relay_responses.go:116` 仍只调用 `MarkCompleted()`。`relay/helper/stream_scanner.go` 仅自动合并了上游 `#8271` 的 `keepAliveWriter(c)` 变更，完成态客户端断开纠正逻辑无冲突，测试通过。
+
 ## 2026-11-09 rc.49 核对
 
 上游 #7956 给 Responses、Dify 加了更精确的机制：协议处理在完成事件成功写出后调用 `sr.Done()`，扫描器等所有 goroutine 退出后，再把与之竞争的 `context.Canceled` 纠正为 `done`。Claude `message_stop` 没有接入。原实现在主循环断开分支里提前判断，会抢在上游纠正之前，并把 Responses「完成事件尚未写出就断开」也记成 eof，上游 `TestOaiResponsesStreamHandlerCompletionLifecycle` 有 4 个用例失败。

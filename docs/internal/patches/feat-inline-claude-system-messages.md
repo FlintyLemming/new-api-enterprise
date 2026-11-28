@@ -9,6 +9,10 @@
 | 状态 | `internal-only` |
 | 上游 PR | 未提交 |
 
+## 2026-11-28 rc.52 核对
+
+继续保留，上游 rc.50–rc.52 无对话内 `role: system` 消息内联为 `<system-reminder>` 的能力（`#8287` 仅在 DeepSeek Chat Completions 将 `developer` 映射为 `system`，方向与协议均不同）。`relay/claude_handler.go` 自动合并上游 `#8271` 新增的 `requestplugin.PassThrough` / `Outbound` / `Egress` 钩子，`InlineSystemMessages()` 保持在 `ConvertClaudeRequest` 之前；`relaykit/dto/channel_settings.go` 与上游 `RequestPlugins` 取并集；`relaykit` 独立构建与测试通过。
+
 ## 为什么要这个改动
 
 2026-11-05 排查 zhangran 在 channel 44 `[H200] DeepSeek V4.1 Flash Native Dual`（vLLM，`/v1/messages` 原生透传）上的缓存率：同渠道其他用户 96–98%，zhangran 约 30–40%，缓存写入占 prompt 58%。Langfuse `events_full` 里对比同一会话相邻两轮请求：system、tools、历史消息完全相同、只追加，但 Claude Code（2.1.285）每轮在 `messages` 里插入一条 `role: "system"` 消息（`<total_tokens>N tokens left</total_tokens>`、`# Environment update ...`）。

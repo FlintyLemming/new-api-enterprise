@@ -9,6 +9,14 @@
 | 状态 | `upstream-pending` |
 | 上游 PR | 未提交 |
 
+## 2026-11-28 rc.52 核对
+
+继续保留：上游 `model/log.go`（`UseTimeSeconds`）与 `service/relay_error.go` 仍为整秒；上游 `#8271` 新增的 `duration_ms` 仅属于请求插件步骤（`RequestPluginStep`）与插件 `report` 记录，不写入消费/错误日志表；`bb30732b8` 仅统一缓存 TTL 标签，未改请求耗时。
+
+- `service/relay_error.go`：上游 `#8271` 将错误日志记录抽为 `RecordRelayErrorLog(c, channelId, err, relayInfo)` 供渠道错误和请求插件拦截共用，同步改为计算 `time.Since(startTime).Milliseconds()` 并传入 `model.RecordErrorLog`。
+- `model/log.go`：自动合并上游 `#8271` 新增的 `ContextKeyConsumeLog` 写入，确认 `relay/requestplugin/report.go` 通过 `ContextKeyRequestStartTime` 自行计算耗时，不读取 `UseTimeSeconds`。
+- 前端 `common-logs-columns.tsx`、`details-dialog.tsx`、`format.ts` 自动合并，毫秒耗时与旧日志回退逻辑保持不变。
+
 ## 2026-10-13 rc.44 核对
 
 继续保留：上游日志 `use_time` 仍是整秒；rc.39 起上游另有聚合性能指标（`perf_metrics.total_latency_ms`），不写日志行。

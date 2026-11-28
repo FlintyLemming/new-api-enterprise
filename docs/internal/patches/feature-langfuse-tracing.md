@@ -9,6 +9,17 @@
 | 状态 | `upstream-pending` |
 | 上游 PR | 未提交 |
 
+## 2026-11-28 rc.52 核对
+
+继续保留，上游 rc.50–rc.52 仍无内置 OTLP/Langfuse 导出。
+
+- 上游 `#8271`（`7b857f5a1`）新增了通用请求处理插件 `report` 钩子（`relay/requestplugin/report.go:118-277`），支持将最多 1 MiB 响应体与用量/费用传给 JS 插件，但不提供内置 Langfuse/OTLP exporter、配置 UI、按 attempt 拆分的 generation 层次或 `cache_prompt_token_semantic` 计费语义。
+- 上游 `#8271` 新增的提供商插件通道 `relay/channel/providerplugin/chain.go:168` 通过共享 `channel.DoRequest` 发包，自动覆盖 `langfuse.BeginAttempt`。
+- `controller/relay.go`：合并上游 `requestplugin.Report`、`requestplugin.Ingress` 与 `requestplugin.Reply`；`defer requestplugin.Report` 置于最外层（LIFO 最晚执行，在 `pacer.Close()` 与 `langfuse.Finish` 之后），`finishReply()` 在 `langfuse.EndAttempt` 之前调用以确保缓冲输出进入 `CaptureWriter`；`controller/relay_langfuse_test.go` 全部通过。
+- `go.mod` / `go.sum`：上游 `#8326`（`6627f0e3f`）将间接依赖 `go.opentelemetry.io/otel` 与 `otel/trace` 升至 `v1.47.0`，内部直接依赖 OTel 组件一并对齐至 `v1.47.0` 并执行 `go mod tidy`；`go test -race ./service/langfuse/...`（90.803s）与导入白名单检查全部通过。
+- `web/src/features/system-settings/integrations/__tests__/langfuse-settings-section.test.tsx`：上游 `#6999` 移除 `happy-dom` 依赖改用 `jsdom`，测试适配为直接使用 Vitest `jsdom` 全局环境，5 个用例通过。
+- `service/tiered_settle.go`、`service/text_quota.go` 上游无变动，`cache_prompt_token_semantic` 逻辑不变。
+
 ## 2026-11-09 rc.49 核对
 
 继续保留，rc.45–rc.49 仍无 OTLP/Langfuse 导出。

@@ -4,7 +4,9 @@
 
 ## 当前基线
 
-2026-11-09 同步至 `v1.0.0-rc.49`（`48a6c87f9`），合并提交 `c334b1f5e`，详见下方 [rc.49 同步记录](#2026-11-09-同步上游-v100-rc49)。合并前本地与 `enterprise/internal-custom` 一致（`f475dbbb8`），备份为 `backup/internal-custom-before-rc49-20261109`；本地 `main` 快进至该 tag。随后 `7bbbaf593` 让版本 tag 构建同时推 `:internal-custom` 镜像，不再使用同名 git tag 与 Release（见 rc.49 记录「浮动镜像 tag」）。同日打 tag `v1.0.0-rc.49-internal.20261109` 并部署到 8850，见[部署台账 §21](patches/2026-08-15-langfuse-local-deployment.md#21-2026-11-09-rc49-镜像构建与上线)；`deepseek-flash` / `llm-prime` 表达式随后加 `cc * 0` 维持缓存写入免费，见[部署台账 §22](patches/2026-08-15-langfuse-local-deployment.md#22-2026-11-09-deepseek-flash--llm-prime-表达式加-cc--0)。
+2026-11-28 在独立 worktree（`FlintyLemming/sync-upstream-audit`）完成上游 `v1.0.0-rc.52`（`04dfcbb71`）同步草案与逐条台账核对，合并提交 `87801a81a`，详见下方 [rc.52 同步记录](#2026-11-28-同步上游-v100-rc52待确认草案)（待确认后再合并回 `internal-custom`、快进 `main`、补跑三库升级矩阵并部署）。
+
+上一基线：2026-11-09 同步至 `v1.0.0-rc.49`（`48a6c87f9`），合并提交 `c334b1f5e`，详见下方 [rc.49 同步记录](#2026-11-09-同步上游-v100-rc49)。合并前本地与 `enterprise/internal-custom` 一致（`f475dbbb8`），备份为 `backup/internal-custom-before-rc49-20261109`；本地 `main` 快进至该 tag。随后 `7bbbaf593` 让版本 tag 构建同时推 `:internal-custom` 镜像，不再使用同名 git tag 与 Release（见 rc.49 记录「浮动镜像 tag」）。同日打 tag `v1.0.0-rc.49-internal.20261109` 并部署到 8850，见[部署台账 §21](patches/2026-08-15-langfuse-local-deployment.md#21-2026-11-09-rc49-镜像构建与上线)；`deepseek-flash` / `llm-prime` 表达式随后加 `cc * 0` 维持缓存写入免费，见[部署台账 §22](patches/2026-08-15-langfuse-local-deployment.md#22-2026-11-09-deepseek-flash--llm-prime-表达式加-cc--0)。2026-11-12 合入渠道输出限速 `feature/channel-output-pacing`（合并提交 `5fe8ad1b7`，tag `v1.0.0-rc.49-internal.20261112`），2026-11-17 合入新用户默认订阅 `feat/new-user-default-subscription`（合并提交 `3ecec49fc`，tag `v1.0.0-rc.49-internal.20261117`）。
 
 上一基线：2026-10-13 同步至 `v1.0.0-rc.44`（`633b4c5b1`，GitHub Latest release），合并提交 `04f2b55c5`，详见下方 [rc.44 同步记录](#2026-10-13-同步上游-v100-rc44)。合并前先把本地 `internal-custom` 快进到 `enterprise/internal-custom`（`f8775ede8`，含 2026-09-14 远端会话提交的重置卡持卡人用户名 `286e1bd2c` 与 GHCR 镜像发布 `556468079`），备份为 `backup/internal-custom-before-rc44-20261013`；本地 `main` 快进至该 tag。`internal-custom` 与 `main` 已推送到 GitHub `enterprise`；GitLab 未推送（本机没有可用的 GitLab SSH 凭据）。随后手动触发 GHCR 镜像构建，结果记在[部署台账 §13](patches/2026-08-15-langfuse-local-deployment.md#13-2026-10-13-rc44-镜像构建)。2026-10-15 已部署到 8850（`:internal-custom-20261013-bd8600f`），彩排、切换与验证见[部署台账 §14](patches/2026-08-15-langfuse-local-deployment.md#14-2026-10-15-rc44-镜像上线)。
 
@@ -46,6 +48,7 @@
 | —（直接提交） | 渠道开关：Claude Messages 对话内 system 消息内联为 `<system-reminder>`，保住 DeepSeek 等上游前缀缓存 | `internal-only` | 未提交 | `62c9e13c8` | 2026-11-05 | [详情](patches/feat-inline-claude-system-messages.md) |
 | —（直接提交） | 流式：客户端在协议终止事件（如 `message_stop`）之后、上游 EOF 之前断开时按 `eof` 结束，不再误记 `client_gone` | `upstream-pending` | 未提交 | `ea09002bc`；rc.49 改写于 `c334b1f5e` | 2026-11-05 | [详情](patches/fix-stream-client-close-after-complete.md) |
 | —（直接提交） | 计费表达式 `is_workday(tz)`：按小米节假日 API 同步的中国大陆节假日/调休日历判断工作日，用于峰谷计价 | `internal-only` | 未提交 | `d4e7f7c18` | 2026-11-09 | [详情](patches/feat-cn-holiday-workday.md) |
+| `feature/channel-output-pacing` | 渠道输出限速：`output_tokens_per_second`（流式内存缓冲按速率下发）与 `output_pacing_non_stream`（非流式补足延迟），`OUTPUT_PACING_MAX_BUFFER_MB` 控上限 | `internal-only` | 未提交 | `5fe8ad1b7`（`93bbee5fd`） | 2026-11-12 | 补登（尚无独立 `patches/` 文档） |
 | `feat/new-user-default-subscription` | 新建账号（含 SSO 自动建号）在建号事务内自动获得管理员设定的默认订阅套餐；订阅管理页「设置」按钮配置 | `internal-only` | 未提交 | `3ecec49fc` | 2026-11-17 | [详情](patches/feat-new-user-default-subscription.md) |
 
 ## 已归档
@@ -55,6 +58,63 @@
 | `feat/anthropic-messages-cache-usage` | Anthropic 客户端缓存用量口径 | `upstream-merged`：#7137 / #7170 默认扣除缓存并修正流式 usage；移除内部开关和转换实现 | 2026-09-09 | [详情](patches/feat-anthropic-messages-cache-usage.md) |
 | `fix/oai-to-claude-tool-call-stream` | 末帧工具参数与重复 start 修复 | `upstream-merged`：#7137 / #7170 的工具状态机覆盖原修复，保留 3 个行为回归测试 | 2026-09-09 | [详情](patches/fix-oai-to-claude-tool-call-stream.md) |
 | —（backport） | 异步任务退款时同步减少 `used_quota` | 上游已收编：同步 rc.30 时确认 `58d4e9bd3` 即合并 merge-base，语义一致无残留 | 2026-09-01 | [详情](patches/backport-6795-async-task-refund-used-quota.md) |
+
+## 2026-11-28 同步上游 v1.0.0-rc.52（待确认草案）
+
+### 范围
+
+- 上游 `v1.0.0-rc.49`（`48a6c87f9`）→ `v1.0.0-rc.52`（`04dfcbb71`）：65 个提交、618 个文件；双方都改过的文件 69 个，其中 23 个冲突（Go 与仓库根文件 12、前端 11，含 7 个语言文件与 `routeTree.gen.ts`），其余 46 个自动合并并完成抽查。
+- 合并方式：在独立 worktree 分支 `FlintyLemming/sync-upstream-audit`（基于 `internal-custom` @ `0db351004`）执行 `git merge --no-ff v1.0.0-rc.52`，合并提交 `87801a81a`。主 worktree `/mnt/extend/Projects/new-api` 未改动（只读检查发现其存在 3 个未提交文档修改：`README.md`、`docs/internal/README.md`、`docs/internal/patches/2026-08-15-langfuse-local-deployment.md`）。
+
+### 逐项核对
+
+| 内部改动 | 上游是否已有等价实现 | 冲突与适配 |
+| --- | --- | --- |
+| Langfuse 追踪（含 `cache_prompt_token_semantic`） | 无（上游 `#8271` 仅新增通用请求插件 `report` 钩子，无内置 Langfuse/OTLP 导出；`#8326` 仅升级间接依赖 `otel`/`otel/trace` 到 1.47.0） | `controller/relay.go` 整合 `requestplugin.Report`/`Ingress`/`Reply`（`defer requestplugin.Report` 最外层、`finishReply()` 在 `langfuse.EndAttempt` 前）；`go.mod` 直接 OTel 依赖组统一对齐到 `v1.47.0`；`providerplugin/chain.go:168` 走共享 `channel.DoRequest` 自动覆盖 `BeginAttempt`；前端 `langfuse-settings-section.test.tsx` 从 `happy-dom` 适配至 Vitest `jsdom` |
+| 剥离 Claude 计费头（`strip_anthropic_billing_header`） | 无（`#8271` 内置 6 个请求插件均无此过滤） | `relaykit/dto/channel_settings.go` 与上游 `RequestPlugins` 取并集；`to_oai_chat_req.go` 无上游变动 |
+| Exchange Key | 无（`#8271` 的 HMAC 仅用于插件工具库） | `service/quota.go` 的 `PreWssConsumeQuota` 按上游 `#8271` 改为返回 `(int, error)` 并更新 `service/exchange_key_quota_test.go:97`；`middleware/auth.go` `setupExchangeKey` 补齐 `GetUserCache` 返回 `gorm.ErrRecordNotFound` 时返回 401（对齐 `#8381`）；`exchange-key-settings-section.test.tsx` 适配 Vitest `jsdom` |
+| 每用户并发 IP 限制 | 无 | `model/user_auth_cache.go` 未变（缓存 schema 仍为 v3）；全部 `TokenAuth` 路由与新增 provider plugin 链路均已覆盖；前端 `security/index.tsx` 与 `types.ts` 按上游 `#8271` 移除已退役的 `CheckSensitive*`/`SensitiveWords` 字段 |
+| 日志毫秒耗时（`duration_ms`） | 无（`model/log.go` 与 `service/relay_error.go` 仍用整秒；`#8271` 的 `duration_ms` 仅属请求插件步骤与 report 钩子） | `service/relay_error.go` 采用上游抽出的 `RecordRelayErrorLog`，改为传 `time.Since(startTime).Milliseconds()`；`model/log.go` 自动合并 `ContextKeyConsumeLog` |
+| 订阅重置卡 | 无 | `pkg/jsplugin/host.go` 与 `pluginkit/host.go` 补入保留路由命名空间 `/reset-cards` / `reset-cards`（通过上游新增的 `TestReservedRouteNamespacesCoverConsolePages` 与 `TestNewAPIReservedKeysMatchHostRoutes`）；`web/src/routeTree.gen.ts` 与上游 `/request-processing/` 取并集 |
+| 用量统计缓存口径 | 无 | `service/text_quota.go`、`setting/operation_setting/general_setting.go` 无上游变动；`details-dialog.tsx` 自动合并 |
+| GHCR 镜像发布 + `:internal-custom` | 不适用（内部仓库发布） | 上游未改 `docker-build.yml` / `docker-image-branch.yml` |
+| 对话内 system 消息内联 | 无（`#8287` 仅做 DeepSeek `developer→system` 映射） | `relay/claude_handler.go` 自动合并 `requestplugin` 钩子；`channel_settings.go` 取并集 |
+| 流式完成后客户端断开 | 部分（上游 `#7956` 的 `sr.Done()` 在 rc.50–rc.52 无新增接入，Claude `message_stop` 仍未接入） | `relay/helper/stream_scanner.go` 自动合并上游 `keepAliveWriter(c)`，保留内部 `eof` 兜底分支 |
+| 计费表达式 `is_workday(tz)` | 无 | `model/system_task.go`、`controller/system_task_handlers.go`、`web/src/features/system-info/constants.ts` 与上游 `channel_balance` / `system_task_cleanup` / 节点同步任务取并集；`model/option.go` 删除已退役 `StreamCacheQueueLength`、保留 `cnholiday.OptionKey` |
+| 渠道输出限速（`feature/channel-output-pacing`，本次补登） | 无 | `controller/relay.go` `StartOutputPacing` / `defer pacer.Close()` 位于 `defer requestplugin.Report` 之内、finalizer 之外；`OutputPacer` 位于 `c.Writer` 最底层，上层 `replyWriter`/`responseCapture`/`CaptureWriter`/`streamKeepAliveWriter` 均实现 `Unwrap()`，与上游 `keepAliveWriter(c)` 及 `writerFlushError` 兼容；`channel_settings.go` 与 `RequestPlugins` 取并集 |
+| 新用户默认订阅 | 无 | `model/user.go` 上游 `00056f5db` 仅改邮箱精确匹配，未触及 `Insert`/`InsertWithTx`；`common/log_text.zh-CN.json` 三方合并 |
+| 已归档三项 | — | 结论不变；`oai_chat/to_claude_messages_resp_test.go` 保留的 3 个回归测试继续通过 |
+
+### 部署注意
+
+1. **数据库与自动迁移**：GORM 组版本不变。上游 `#8271` 给 `system_tasks` 新增联合索引 `composite:type_id (type, id)`（`model/system_task.go:39-41`），并新增启动迁移 `model.MigrateSensitiveWords()`（将旧敏感词选项迁入 `request-filter` 请求插件实例并清理旧 option 键）。正式上线 8850 前应先做逻辑备份，并按 `AGENTS.md` 补跑 SQLite / MySQL / PostgreSQL 三库新建与升级幂等矩阵（本次独立 worktree 审核仅运行了 SQLite 单测与迁移测试，未操作任何线上或临时 DB 容器）。
+2. **上游 `pluginkit` 独立模块与保留键**：上游 `#8475` 将插件 API v1 拆为独立模块 `pluginkit/`；因新增了内部管理页 `/reset-cards`，已在 `pkg/jsplugin/host.go` 与 `pluginkit/host.go` 注册为保留命名空间/保留 key，后续升级 `pluginkit` 需保留此条目。
+3. **OTel 依赖对齐**：直接依赖的 OpenTelemetry 组已从 `v1.44.0` 随上游 `#8326` 对齐至 `v1.47.0`；`service/langfuse` 全部单测与 `-race` 通过。
+4. **其他上游变化**：提供商插件 / 请求处理插件 / 社区市场（`#8271`、`#8335`、`#8482`）、节点同步机制（`SyncTopic*`）、OpenAI Responses → Anthropic Messages 路由转换（`#8465`）、易支付 RSA 签名（`#8291`）、模型广场排序（`c27abf362`）、已删用户 API key 返回 401（`#8381`）、精确邮箱匹配防 collation 碰撞（`00056f5db`）、`HOST` 监听地址环境变量（`#8269`）、`moego v0.1.0-alpha.5`（含无 AVX CPU SIGILL 修复 `#8322`）。
+
+### 验证
+
+| 命令（仓库根目录，另有注明除外） | 结果 |
+| --- | --- |
+| `go build ./...`、`go vet ./...` | 通过 |
+| `go test ./...` | 通过（57 个有测试的包全部通过；未配置外部 MySQL/PostgreSQL DSN） |
+| `cd relaykit && GOWORK=off go build ./... && GOWORK=off go vet ./... && GOWORK=off go test ./...` | 通过（11 个测试包） |
+| `cd tokenkit && GOWORK=off go build ./... && GOWORK=off go vet ./... && GOWORK=off go test ./...` | 通过 |
+| `cd pluginkit && GOWORK=off go build ./... && GOWORK=off go vet ./... && GOWORK=off go test ./...` | 通过 |
+| `go test -race ./service/langfuse/...` | 通过（90.803s） |
+| `go list -deps ./service/langfuse` 白名单检查 | 通过（无越界依赖） |
+| `cd web && bun install --frozen-lockfile` | 通过（1231 个包，lockfile 不变） |
+| `cd web && bun run test` | 通过（253 个文件、3054 个用例，82.26s） |
+| `cd web && bun run build` | 通过（产物 68.1 MB / gzip 20.9 MB） |
+| `cd web && bun run i18n:sync` | 通过（七种语言 `missingCount=0`、`extrasCount=0`；`_reports/*.untranslated.json` 已还原） |
+| `cd web && ./node_modules/.bin/oxlint -c .oxlintrc.json <5 个改动前端文件>` | 通过（0 warning、0 error）；全量 `bun run lint` 报 146 error（上游固有基线，rc.49 纯上游为 152） |
+| `cd web && bun check -b` | 本机 Bun 1.3.14 无 `check` 子命令且上游 `#6999` 未安装本地 `tsgo`，由 `bun run build`（Rsbuild）+ 全量 Vitest 覆盖（待 CI/高版本 Bun 复验） |
+
+### 遗留与待确认
+
+- 主 worktree `/mnt/extend/Projects/new-api` 有 3 个未提交文档改动（记录了 `feature/channel-output-pacing` 与 2026-11-12/17 部署台账 §23–§25），合回 `internal-custom` 前需先在主 worktree 妥善提交或整理。
+- 正式合入并上线前需补跑 SQLite / MySQL / PostgreSQL 三库迁移矩阵（覆盖上游 `system_tasks` 联合索引与 `MigrateSensitiveWords`）。
+- rc.49 既有遗留不变：Langfuse 不追踪 Responses WebSocket；`controller.Relay` panic 不退预扣；`TokenOrTaskArtifactAccessAuth` Bearer 回退未接 IP 限制；`controller/option.go` 两条中文提示；Claude 流尚未接入 `sr.Done()`；`feature/channel-output-pacing` 尚未建独立 `patches/` 详情文档。
 
 ## 2026-11-09 同步上游 v1.0.0-rc.49
 
