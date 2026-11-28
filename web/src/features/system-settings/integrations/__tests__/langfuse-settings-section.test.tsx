@@ -17,42 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import assert from 'node:assert/strict'
-import { afterAll, afterEach, describe, test } from 'vitest'
-
-import { Window } from 'happy-dom'
-
-const domWindow = new Window()
-const domGlobals = [
-  'window',
-  'document',
-  'navigator',
-  'HTMLElement',
-  'HTMLButtonElement',
-  'HTMLInputElement',
-  'HTMLTextAreaElement',
-  'HTMLFormElement',
-  'SVGElement',
-  'Node',
-  'Element',
-  'Event',
-  'KeyboardEvent',
-  'PointerEvent',
-  'MouseEvent',
-  'FocusEvent',
-  'CustomEvent',
-  'MutationObserver',
-  'ResizeObserver',
-  'requestAnimationFrame',
-  'cancelAnimationFrame',
-  'getComputedStyle',
-] as const
-
-for (const key of domGlobals) {
-  Object.defineProperty(globalThis, key, {
-    configurable: true,
-    value: domWindow[key],
-  })
-}
+import { afterEach, describe, test } from 'vitest'
 
 const { act } = await import('react')
 const { createRoot } = await import('react-dom/client')
@@ -254,15 +219,13 @@ async function changeInput(
 ) {
   await act(async () => {
     const prototype =
-      input instanceof domWindow.HTMLTextAreaElement
-        ? domWindow.HTMLTextAreaElement.prototype
-        : domWindow.HTMLInputElement.prototype
+      input instanceof window.HTMLTextAreaElement
+        ? window.HTMLTextAreaElement.prototype
+        : window.HTMLInputElement.prototype
     const valueSetter = Object.getOwnPropertyDescriptor(prototype, 'value')?.set
     assert.ok(valueSetter)
     valueSetter.call(input, value)
-    input.dispatchEvent(
-      new domWindow.Event('input', { bubbles: true }) as unknown as Event
-    )
+    input.dispatchEvent(new Event('input', { bubbles: true }))
   })
 }
 
@@ -277,10 +240,6 @@ afterEach(async () => {
     rendered = null
   }
   document.body.replaceChildren()
-})
-
-afterAll(() => {
-  domWindow.close()
 })
 
 describe('Langfuse settings section', () => {

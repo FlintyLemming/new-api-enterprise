@@ -94,7 +94,7 @@ func TestPreWssConsumeQuotaExchangeKeySkipsMissingTokenRow(t *testing.T) {
 		IsExchangeKey: true, OriginModelName: "gpt-4", UsingGroup: "default", UserGroup: "default",
 	}
 
-	err := PreWssConsumeQuota(c, info, &dto.RealtimeUsage{
+	_, err := PreWssConsumeQuota(c, info, &dto.RealtimeUsage{
 		InputTokenDetails:  dto.InputTokenDetails{TextTokens: 1},
 		OutputTokenDetails: dto.OutputTokenDetails{TextTokens: 1},
 	})
