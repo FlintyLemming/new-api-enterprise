@@ -87,7 +87,7 @@
 
 ### 部署注意
 
-1. **数据库与自动迁移**：GORM 组版本不变。上游 `#8271` 给 `system_tasks` 新增联合索引 `composite:type_id (type, id)`（`model/system_task.go:39-41`），并新增启动迁移 `model.MigrateSensitiveWords()`（将旧敏感词选项迁入 `request-filter` 请求插件实例并清理旧 option 键）。正式上线 8850 前应先做逻辑备份，并按 `AGENTS.md` 补跑 SQLite / MySQL / PostgreSQL 三库新建与升级幂等矩阵（本次独立 worktree 审核仅运行了 SQLite 单测与迁移测试，未操作任何线上或临时 DB 容器）。
+1. **数据库与自动迁移**：GORM 组版本不变。上游 `#8271` 给 `system_tasks` 新增联合索引 `idx_system_tasks_type_id (type, id)`（`model/system_task.go:39-41`），并新增启动迁移 `model.MigrateSensitiveWords()`（将旧敏感词选项迁入 `request-filter` 请求插件实例并清理 5 个旧 option 键）。已完成 SQLite / MySQL / PostgreSQL 全量新建、原地升级与二次重启幂等矩阵验证（见下方「数据库矩阵」）；正式上线 8850 前仍须照例对生产 PostgreSQL 先做逻辑备份。
 2. **上游 `pluginkit` 独立模块与保留键**：上游 `#8475` 将插件 API v1 拆为独立模块 `pluginkit/`；因新增了内部管理页 `/reset-cards`，已在 `pkg/jsplugin/host.go` 与 `pluginkit/host.go` 注册为保留命名空间/保留 key，后续升级 `pluginkit` 需保留此条目。
 3. **OTel 依赖对齐**：直接依赖的 OpenTelemetry 组已从 `v1.44.0` 随上游 `#8326` 对齐至 `v1.47.0`；`service/langfuse` 全部单测与 `-race` 通过。
 4. **其他上游变化**：提供商插件 / 请求处理插件 / 社区市场（`#8271`、`#8335`、`#8482`）、节点同步机制（`SyncTopic*`）、OpenAI Responses → Anthropic Messages 路由转换（`#8465`）、易支付 RSA 签名（`#8291`）、模型广场排序（`c27abf362`）、已删用户 API key 返回 401（`#8381`）、精确邮箱匹配防 collation 碰撞（`00056f5db`）、`HOST` 监听地址环境变量（`#8269`）、`moego v0.1.0-alpha.5`（含无 AVX CPU SIGILL 修复 `#8322`）。
@@ -110,9 +110,23 @@
 | `cd web && ./node_modules/.bin/oxlint -c .oxlintrc.json <5 个改动前端文件>` | 通过（0 warning、0 error）；全量 `bun run lint` 报 146 error（上游固有基线，rc.49 纯上游为 152） |
 | `cd web && bun check -b` | 本机 Bun 1.3.14 无 `check` 子命令且上游 `#6999` 未安装本地 `tsgo`，由 `bun run build`（Rsbuild）+ 全量 Vitest 覆盖（待 CI/高版本 Bun 复验） |
 
+### 数据库矩阵
+
+只使用本机临时隔离容器 `newapi-rc52-rehearsal-*`（`tmpfs` 数据、仅绑定 `127.0.0.1` 临时端口）与 `/tmp/new-api-rc52-rehearsal` 内的 SQLite 文件，未连接生产库或触碰线上容器。同一套检查程序分别编译为旧版 `0db351004` 与新版 `rc.52` 合并版两个二进制，并额外编译真实 `new-api` 服务端二进制在全新库与升级后库上各启动两次，验证 `GET /api/status` 返回 HTTP 200（`success: true`）且启动日志无 `[FATAL]` / `[ERR]`。`fresh` 用新版连续启动两次；`upgrade` 先用 `0db351004` 建库并写入代表性数据（含 5 个旧敏感词 option、全部本地二开 option、`users.concurrent_ip_limit`、`subscription_reset_cards`、含全部 5 个本地字段的渠道设置 JSON、`system_tasks` 行与独立日志库 `duration_ms` / `stats_normalization` 日志），再用新版连续启动两次（`InitDB` → `authz.Init` → `MigrateRetiredFrontendOptions` → `MigrateSensitiveWords` → `InitOptionMap` → `langfuseconfig.Reconcile` → `InitLogDB`）；`legacy` 在 PG 上将 `idx_users_aff_code` 唯一索引替换为同名 UNIQUE 约束以模拟 pgloader 遗留。
+
+| 引擎 | 实测版本 | fresh ×2 | `0db351004` 升级 ×2 | legacy | 真实服务 `/api/status` ×2 |
+| --- | --- | --- | --- | --- | --- |
+| SQLite | 3.50.4（Go driver 实测） | 通过 | 通过 | — | 通过 |
+| MySQL | 8.4.5 | 通过 | 通过 | — | 通过 |
+| MySQL | 5.7.44 | 通过 | 通过 | — | 通过 |
+| PostgreSQL | 17.9 | 通过 | 通过 | 通过 | 通过 |
+| PostgreSQL | 15.17（匹配生产 `postgres:15`） | 通过 | 通过 | 通过 | 通过 |
+| PostgreSQL | 9.6.24 | 通过 | 通过 | 通过 | 通过 |
+
+每格检查：`system_tasks` 联合索引 `idx_system_tasks_type_id (type, id)` 在全部六引擎创建成功且 `GetLatestSystemTaskIDs` 正常；`MigrateSensitiveWords()` 删除全部 5 个旧敏感词键并在 `request_plugin_setting.instances` 生成唯一一条 `request-filter` 全局启用实例（保留 `forbidden-word-1\n敏感词二`，二次启动不重复）；全部本地二开表、字段、option、渠道设置 JSON、独立日志库记录完好保留；唯一约束重复插入仍被拒；两次启动完整 schema 元数据逐项一致且未丢失任何旧索引或约束；`TestMigrationSchemaStability` 在上述全部引擎上实际执行通过。MySQL 5.7.8 最小补丁版本未单独验证（同前三次记录，覆盖 5.7.44）。所有临时容器、临时 worktree 与临时目录均已清理。
+
 ### 遗留与待确认
 
-- 正式合入并上线前需补跑 SQLite / MySQL / PostgreSQL 三库迁移矩阵（覆盖上游 `system_tasks` 联合索引与 `MigrateSensitiveWords`）。
 - rc.49 既有遗留不变：Langfuse 不追踪 Responses WebSocket；`controller.Relay` panic 不退预扣；`TokenOrTaskArtifactAccessAuth` Bearer 回退未接 IP 限制；`controller/option.go` 两条中文提示；Claude 流尚未接入 `sr.Done()`；`feature/channel-output-pacing` 尚未建独立 `patches/` 详情文档。
 
 ## 2026-11-09 同步上游 v1.0.0-rc.49
