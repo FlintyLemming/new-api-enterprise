@@ -4,7 +4,7 @@
 
 本分支（`internal-custom`）是**内部部署使用的长期定制分支**，上游的完整介绍、文档、部署指南请直接看[上游仓库](https://github.com/QuantumNous/new-api) 和 [官方文档](https://docs.newapi.ai/)。本 README 只介绍相对上游**改了什么、加了什么**。
 
-- 当前上游基线：`v1.0.0-rc.52`（独立审核 worktree `FlintyLemming/sync-upstream-audit`，待合入 `internal-custom`）
+- 当前上游基线：`v1.0.0-rc.52`
 - 完整改动台账：`docs/internal/`（仅存在于本分支）
 
 ## 相对上游的主要改动
@@ -44,7 +44,7 @@
    Claude Code 会在对话中途插入 `role: system` 消息（token 预算、环境更新等），DeepSeek 一类 chat template 会把所有 system 消息提到开头，导致每轮前缀变化、上游前缀缓存整段失效。开启后把对话中途的 system 消息改写为相邻 user 消息里的 `<system-reminder>` 块，保持前缀稳定。
 
 11. **渠道输出限速（output_tokens_per_second）**
-   算力紧张时用限制输出速度代替按次数拒绝请求。渠道设置每秒最多放出多少 token 后，上游仍全速读取，内容先缓存在内存里，再按设定速度逐个事件推给客户端，上游结束后剩余部分继续按速度放完。每个事件的 token 数按文本估算，计费仍以上游 usage 为准。可选对成功的非流式响应补足延迟（`output_pacing_non_stream`）；每条流的缓冲上限由 `OUTPUT_PACING_MAX_BUFFER_MB`（默认 16）控制。
+   算力紧张时用限制输出速度代替按次数拒绝请求。渠道设置每秒最多放出多少 token 后，上游仍全速读取，内容先缓存在内存里，再按设定速度逐个事件推给客户端，上游结束后剩余部分继续按速度放完。每个事件的 token 数按文本估算，计费仍以上游 usage 为准。可选对成功的非流式响应补足延迟（`output_pacing_non_stream`）；每条流的缓冲上限由 `OUTPUT_PACING_MAX_BUFFER_MB`（默认 16）控制。覆盖 Chat Completions、Completions、Claude Messages、Responses 与 Gemini 原生接口；Responses WebSocket、Realtime 和图片、音频、embedding 接口不限速。
 
 ### 修复与改进
 

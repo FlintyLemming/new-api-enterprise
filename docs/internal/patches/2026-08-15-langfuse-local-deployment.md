@@ -394,3 +394,34 @@ SELECT request_id FROM newapi.logs WHERE type IN (2,5)
 - 空档：06:44:55 容器启动到表达式生效约 1 分钟，期间 13 个 Anthropic 语义请求的 31.25 万缓存写入 tokens 按峰值输入价计费，上限约 $0.94（约 46.9 万额度），未退还。
 - 验证：生效后的请求 `expr_b64` 含 `cc * 0`；抽查 3 条有缓存写入的 `deepseek-flash` 请求，`quota` 与「（输入 + 缓存读 + 输出）× 峰值价」完全一致（91814 / 99084 / 99633）。
 - 回滚：用 `options-before-cc0.sql` 恢复两个表达式（恢复后 rc.49 会对缓存写入按输入价计费）。
+
+## 23. 2026-11-12 渠道输出限速上线
+
+- 改动：`feature/channel-output-pacing`（`93bbee5fd`，从 `38100f1f8` 切出）以 `--no-ff` 合入 `internal-custom`，合并提交 `5fe8ad1b7`。渠道设置新增 `output_tokens_per_second`（0 为不限速）与 `output_pacing_non_stream`，环境变量 `OUTPUT_PACING_MAX_BUFFER_MB` 默认 16。没有改表结构，只在渠道 `setting` JSON 里加了两个可选字段。
+- 合并后验证：合并树与功能分支一致；`go build ./...`、`go vet`（`relay/helper`、`controller`、`model`）与这三个包的 `go test` 通过，`relaykit` 的 `GOWORK=off go build ./...` 通过，`web/` 的 `bun run build` 成功。
+- 构建：`5fe8ad1b7` 打轻量 tag `v1.0.0-rc.49-internal.20261112` 推到 `enterprise`（此前未推的 `38100f1f8` 一并推上）。Docker run 43173912125（07:15–07:21 UTC）与 Release run 43173912118 都成功。`:v1.0.0-rc.49-internal.20261112`、`:internal-custom`、`:latest` 是同一个多架构清单 `sha256:3f74f53123096ccf1ef8e1739f5135e7c86c6cda5d439a469625a3c5a8a306bf`（本地 image `sha256:bf84da02f0e6…`，revision `5fe8ad1b7`）。
+- 备份目录：`/home/flintylemming/appdata/8850-new-api/backups/pacing-20261112/`（目录 700、文件 600）：`compose.before.yaml`、`containers-before.txt`、`image-before.txt`。旧镜像本地另打 tag `:internal-custom-690f79f`（`sha256:9330f754d92f…`，revision `690f79f96`）。没有导出数据库，也没有彩排：`690f79f96..5fe8ad1b7` 在 `model/` 下只给 `ValidateSettings` 加了一条负数校验，迁移不变。
+- 切换：compose 未改。`docker pull` 后 14:22:25–14:23:05 UTC 执行与 §21 相同的 `up -d --no-deps --wait --wait-timeout 180 new-api`，新容器 `9424e328f37a` healthy，重启 0 次；PostgreSQL、ClickHouse、Redis 未重建。
+- 验证：`/api/status` 版本 `v1.0.0-rc.49-internal.20261112`；切换后渠道 44 的 `llm-prime` 流式与非流式请求正常完成并记消费日志。`[ERR]` 只有已有的 `deepseek-v4-flash-0731` 无可用渠道，和 1 条 `received=0` 的 client_gone 及其 `lastStreamData: []`（同类报错在切换前的 `oneapi-20261109144447.log` 里已有 169 条）。切换时所有渠道的限速都是 0，行为与旧版相同。
+- 回滚：`docker tag ghcr.io/flintylemming/new-api-enterprise:internal-custom-690f79f ghcr.io/flintylemming/new-api-enterprise:internal-custom`，再执行同一条 `up -d`。旧版本会忽略渠道 `setting` 里的两个新字段。
+
+## 24. 2026-11-12 慢速渠道 #45 与 `slow` 分组
+
+- 目的：给算力紧张时需要限流的用户一个按输出速度限流、而不是按次数拒绝的去处。
+- 改动（14:31 UTC 前后，单事务，SQL 存于 `backups/pacing-20261112/slow-channel.sql`）：
+  - `GroupRatio` 加 `"slow": 1`，`UserUsableGroups` 加 `"slow": "慢速分组（输出限速 50 tokens/s）"`；两条 UPDATE 都带「旧值等于原 JSON」条件，各命中 1 行。按次数限流仍是全局关闭，`ModelRequestRateLimitGroup` 未改。
+  - 照渠道 44 复制出渠道 45「[H200] DeepSeek V4.1 Flash Native Dual (Slow 50 tok/s)」：上游、key、模型（`llm-prime`、`deepseek-flash`）、模型映射、参数覆盖、高级自定义路由、优先级 91 都与 44 相同，分组只有 `slow`；`setting` 在 44 的基础上加 `output_tokens_per_second: 50`、`output_pacing_non_stream: true`。同时写入 `slow` × 两个模型的 2 条 abilities。渠道 44 未改。
+- 生效：`/api/pricing` 的 `group_ratio` 与 `usable_group` 已包含 `slow`。
+- 未做：还没有用 `slow` 分组的令牌发请求实测渠道 45 的限速；目前也没有用户或令牌在 `slow` 分组里，所以线上流量不受影响。
+- 回滚：`backups/pacing-20261112/options-before-slow.sql` 恢复两个配置；在后台删除渠道 45（会一并删除它的 abilities）。
+
+## 25. 2026-11-17 新用户默认订阅上线
+
+- 改动：`feat/new-user-default-subscription`（从 `main` @ `48a6c87f9` 切出）以 `--no-ff` 合入 `internal-custom`，合并提交 `3ecec49fc`，台账提交 `0db351004`，详见 [patch 详情](feat-new-user-default-subscription.md)。新增 option `subscription_setting.new_user_plan_id`（默认 0，不发放），订阅管理页「设置」按钮配置；没有改表结构。
+- 合并后验证：`go build ./...`、`go vet ./...`、`go test ./...`（52 个包）通过；新测试在本机临时容器的 SQLite 3.50.4、MySQL 8.4.5 / 5.7.44、PostgreSQL 15.17 / 9.6.24 上通过；`web/` 的 `bun run test`（219 个文件 / 2624 个用例）、`tsgo -b`、改动文件 `oxlint`、`i18n:sync` 通过。
+- 构建：GitLab 上没有 CI 配置、本机也没有 GitLab 权限，仍走 GitHub Actions。`internal-custom` 快进推到 `enterprise`（`5fe8ad1b7..0db351004`），`0db351004` 打轻量 tag `v1.0.0-rc.49-internal.20261117` 推送。Docker run 44058832970（09:47:43–09:54:26 UTC）成功，Release run 44058832894 同时触发。`:v1.0.0-rc.49-internal.20261117` 与 `:internal-custom` 是同一个多架构清单 `sha256:ba809d6c6f9c2a0b27e7d3cae50820b58740d2d2bf3007e46fc5f67f5bac61d0`（本地 image `sha256:0df66e33a76a…`，revision `0db351004`）。
+- 备份目录：`/home/flintylemming/appdata/8850-new-api/backups/newuser-sub-20261117/`（目录 700、文件 600）：`compose.before.yaml`、`containers-before.txt`、`image-before.txt`。旧镜像本地另打 tag `:internal-custom-5fe8ad1`（`sha256:bf84da02f0e6…`，revision `5fe8ad1b7`）。没有导出数据库，也没有彩排：`5fe8ad1b7..0db351004` 在 `model/` 下只加了发放函数和常量，迁移不变。
+- 切换：compose 未改。`docker pull` 后 09:55:15–09:56:00 UTC 执行与 §21 相同的 `up -d --no-deps --wait --wait-timeout 180 new-api`，新容器 `1311413bb6c2` healthy，重启 0 次；PostgreSQL、ClickHouse、Redis 未重建。
+- 验证：`/api/status` 版本 `v1.0.0-rc.49-internal.20261117`；未登录访问 `GET /api/subscription/admin/settings` 返回 401（路由已注册）；`options` 表暂无 `subscription_setting.new_user_plan_id`，即未开启自动发放，行为与旧版相同。切换后日志里 75 个 relay 请求 200，唯一的 503 / `[ERR]` 是已有的 `deepseek-v4-flash-0731` 无可用渠道。
+- 待办：在「订阅管理 → 设置」里选择「5小时150M套餐」（plan 2）后才开始自动发放；588 号用户在功能上线前创建，需要手动补发。
+- 回滚：`docker tag ghcr.io/flintylemming/new-api-enterprise:internal-custom-5fe8ad1 ghcr.io/flintylemming/new-api-enterprise:internal-custom`，再执行同一条 `up -d`。旧版本会忽略 `subscription_setting.new_user_plan_id`；已经以 `new_user` 来源发放的订阅照常生效。

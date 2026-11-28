@@ -4,9 +4,9 @@
 
 ## 当前基线
 
-2026-11-28 在独立 worktree（`FlintyLemming/sync-upstream-audit`）完成上游 `v1.0.0-rc.52`（`04dfcbb71`）同步草案与逐条台账核对，合并提交 `87801a81a`，详见下方 [rc.52 同步记录](#2026-11-28-同步上游-v100-rc52待确认草案)（待确认后再合并回 `internal-custom`、快进 `main`、补跑三库升级矩阵并部署）。
+2026-11-28 同步至 `v1.0.0-rc.52`（`04dfcbb71`），合并提交 `87801a81a`，详见下方 [rc.52 同步记录](#2026-11-28-同步上游-v100-rc52)。
 
-上一基线：2026-11-09 同步至 `v1.0.0-rc.49`（`48a6c87f9`），合并提交 `c334b1f5e`，详见下方 [rc.49 同步记录](#2026-11-09-同步上游-v100-rc49)。合并前本地与 `enterprise/internal-custom` 一致（`f475dbbb8`），备份为 `backup/internal-custom-before-rc49-20261109`；本地 `main` 快进至该 tag。随后 `7bbbaf593` 让版本 tag 构建同时推 `:internal-custom` 镜像，不再使用同名 git tag 与 Release（见 rc.49 记录「浮动镜像 tag」）。同日打 tag `v1.0.0-rc.49-internal.20261109` 并部署到 8850，见[部署台账 §21](patches/2026-08-15-langfuse-local-deployment.md#21-2026-11-09-rc49-镜像构建与上线)；`deepseek-flash` / `llm-prime` 表达式随后加 `cc * 0` 维持缓存写入免费，见[部署台账 §22](patches/2026-08-15-langfuse-local-deployment.md#22-2026-11-09-deepseek-flash--llm-prime-表达式加-cc--0)。2026-11-12 合入渠道输出限速 `feature/channel-output-pacing`（合并提交 `5fe8ad1b7`，tag `v1.0.0-rc.49-internal.20261112`），2026-11-17 合入新用户默认订阅 `feat/new-user-default-subscription`（合并提交 `3ecec49fc`，tag `v1.0.0-rc.49-internal.20261117`）。
+上一基线：2026-11-09 同步至 `v1.0.0-rc.49`（`48a6c87f9`），合并提交 `c334b1f5e`，详见下方 [rc.49 同步记录](#2026-11-09-同步上游-v100-rc49)。合并前本地与 `enterprise/internal-custom` 一致（`f475dbbb8`），备份为 `backup/internal-custom-before-rc49-20261109`；本地 `main` 快进至该 tag。随后 `7bbbaf593` 让版本 tag 构建同时推 `:internal-custom` 镜像，不再使用同名 git tag 与 Release（见 rc.49 记录「浮动镜像 tag」）。同日打 tag `v1.0.0-rc.49-internal.20261109` 并部署到 8850，见[部署台账 §21](patches/2026-08-15-langfuse-local-deployment.md#21-2026-11-09-rc49-镜像构建与上线)；`deepseek-flash` / `llm-prime` 表达式随后加 `cc * 0` 维持缓存写入免费，见[部署台账 §22](patches/2026-08-15-langfuse-local-deployment.md#22-2026-11-09-deepseek-flash--llm-prime-表达式加-cc--0)。2026-11-12 合入渠道输出限速 `feature/channel-output-pacing`（合并提交 `5fe8ad1b7`），打 tag `v1.0.0-rc.49-internal.20261112` 并上线 8850，见[部署台账 §23](patches/2026-08-15-langfuse-local-deployment.md#23-2026-11-12-渠道输出限速上线)；同日新增 `slow` 分组和照渠道 44 复制的慢速渠道 45（50 tokens/s），见[部署台账 §24](patches/2026-08-15-langfuse-local-deployment.md#24-2026-11-12-慢速渠道-45-与-slow-分组)。2026-11-17 合入新用户默认订阅 `feat/new-user-default-subscription`（合并提交 `3ecec49fc`），打 tag `v1.0.0-rc.49-internal.20261117` 并上线 8850，见[部署台账 §25](patches/2026-08-15-langfuse-local-deployment.md#25-2026-11-17-新用户默认订阅上线)。
 
 上一基线：2026-10-13 同步至 `v1.0.0-rc.44`（`633b4c5b1`，GitHub Latest release），合并提交 `04f2b55c5`，详见下方 [rc.44 同步记录](#2026-10-13-同步上游-v100-rc44)。合并前先把本地 `internal-custom` 快进到 `enterprise/internal-custom`（`f8775ede8`，含 2026-09-14 远端会话提交的重置卡持卡人用户名 `286e1bd2c` 与 GHCR 镜像发布 `556468079`），备份为 `backup/internal-custom-before-rc44-20261013`；本地 `main` 快进至该 tag。`internal-custom` 与 `main` 已推送到 GitHub `enterprise`；GitLab 未推送（本机没有可用的 GitLab SSH 凭据）。随后手动触发 GHCR 镜像构建，结果记在[部署台账 §13](patches/2026-08-15-langfuse-local-deployment.md#13-2026-10-13-rc44-镜像构建)。2026-10-15 已部署到 8850（`:internal-custom-20261013-bd8600f`），彩排、切换与验证见[部署台账 §14](patches/2026-08-15-langfuse-local-deployment.md#14-2026-10-15-rc44-镜像上线)。
 
@@ -48,7 +48,7 @@
 | —（直接提交） | 渠道开关：Claude Messages 对话内 system 消息内联为 `<system-reminder>`，保住 DeepSeek 等上游前缀缓存 | `internal-only` | 未提交 | `62c9e13c8` | 2026-11-05 | [详情](patches/feat-inline-claude-system-messages.md) |
 | —（直接提交） | 流式：客户端在协议终止事件（如 `message_stop`）之后、上游 EOF 之前断开时按 `eof` 结束，不再误记 `client_gone` | `upstream-pending` | 未提交 | `ea09002bc`；rc.49 改写于 `c334b1f5e` | 2026-11-05 | [详情](patches/fix-stream-client-close-after-complete.md) |
 | —（直接提交） | 计费表达式 `is_workday(tz)`：按小米节假日 API 同步的中国大陆节假日/调休日历判断工作日，用于峰谷计价 | `internal-only` | 未提交 | `d4e7f7c18` | 2026-11-09 | [详情](patches/feat-cn-holiday-workday.md) |
-| `feature/channel-output-pacing` | 渠道输出限速：`output_tokens_per_second`（流式内存缓冲按速率下发）与 `output_pacing_non_stream`（非流式补足延迟），`OUTPUT_PACING_MAX_BUFFER_MB` 控上限 | `internal-only` | 未提交 | `5fe8ad1b7`（`93bbee5fd`） | 2026-11-12 | 补登（尚无独立 `patches/` 文档） |
+| `feature/channel-output-pacing` | 渠道输出限速：`output_tokens_per_second`（流式内存缓冲按速率下发）与 `output_pacing_non_stream`（非流式补足延迟），`OUTPUT_PACING_MAX_BUFFER_MB` 控上限 | `internal-only` | 未提交 | `5fe8ad1b7`（`93bbee5fd`） | 2026-11-12 | [部署台账 §23](patches/2026-08-15-langfuse-local-deployment.md#23-2026-11-12-渠道输出限速上线)（尚无独立 `patches/` 文档） |
 | `feat/new-user-default-subscription` | 新建账号（含 SSO 自动建号）在建号事务内自动获得管理员设定的默认订阅套餐；订阅管理页「设置」按钮配置 | `internal-only` | 未提交 | `3ecec49fc` | 2026-11-17 | [详情](patches/feat-new-user-default-subscription.md) |
 
 ## 已归档
@@ -59,12 +59,12 @@
 | `fix/oai-to-claude-tool-call-stream` | 末帧工具参数与重复 start 修复 | `upstream-merged`：#7137 / #7170 的工具状态机覆盖原修复，保留 3 个行为回归测试 | 2026-09-09 | [详情](patches/fix-oai-to-claude-tool-call-stream.md) |
 | —（backport） | 异步任务退款时同步减少 `used_quota` | 上游已收编：同步 rc.30 时确认 `58d4e9bd3` 即合并 merge-base，语义一致无残留 | 2026-09-01 | [详情](patches/backport-6795-async-task-refund-used-quota.md) |
 
-## 2026-11-28 同步上游 v1.0.0-rc.52（待确认草案）
+## 2026-11-28 同步上游 v1.0.0-rc.52
 
 ### 范围
 
 - 上游 `v1.0.0-rc.49`（`48a6c87f9`）→ `v1.0.0-rc.52`（`04dfcbb71`）：65 个提交、618 个文件；双方都改过的文件 69 个，其中 23 个冲突（Go 与仓库根文件 12、前端 11，含 7 个语言文件与 `routeTree.gen.ts`），其余 46 个自动合并并完成抽查。
-- 合并方式：在独立 worktree 分支 `FlintyLemming/sync-upstream-audit`（基于 `internal-custom` @ `0db351004`）执行 `git merge --no-ff v1.0.0-rc.52`，合并提交 `87801a81a`。主 worktree `/mnt/extend/Projects/new-api` 未改动（只读检查发现其存在 3 个未提交文档修改：`README.md`、`docs/internal/README.md`、`docs/internal/patches/2026-08-15-langfuse-local-deployment.md`）。
+- 合并方式：基于 `internal-custom` @ `0db351004` 执行 `git merge --no-ff v1.0.0-rc.52`，合并提交 `87801a81a`；随后整合主工作区未提交的 3 个运维文档更新（含部署台账 §23–§25）。
 
 ### 逐项核对
 
@@ -112,7 +112,6 @@
 
 ### 遗留与待确认
 
-- 主 worktree `/mnt/extend/Projects/new-api` 有 3 个未提交文档改动（记录了 `feature/channel-output-pacing` 与 2026-11-12/17 部署台账 §23–§25），合回 `internal-custom` 前需先在主 worktree 妥善提交或整理。
 - 正式合入并上线前需补跑 SQLite / MySQL / PostgreSQL 三库迁移矩阵（覆盖上游 `system_tasks` 联合索引与 `MigrateSensitiveWords`）。
 - rc.49 既有遗留不变：Langfuse 不追踪 Responses WebSocket；`controller.Relay` panic 不退预扣；`TokenOrTaskArtifactAccessAuth` Bearer 回退未接 IP 限制；`controller/option.go` 两条中文提示；Claude 流尚未接入 `sr.Done()`；`feature/channel-output-pacing` 尚未建独立 `patches/` 详情文档。
 
