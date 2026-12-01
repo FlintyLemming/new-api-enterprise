@@ -270,23 +270,28 @@ func TestEmbeddingResponseBackfillsMissingModel(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	data := `"data":[{"object":"embedding","embedding":[0.1,0.2],"index":0}],"usage":{"prompt_tokens":2,"total_tokens":2}`
 	for _, tc := range []struct {
-		name     string
-		body     string
-		model    string
-		recorded bool
+		name        string
+		body        string
+		model       string
+		recorded    bool
+		forceFormat bool
 	}{
 		{name: "missing model", body: `{"object":"list",` + data + `}`, model: "mapped"},
+		{name: "missing model with force format", body: `{"object":"list",` + data + `}`, model: "mapped", forceFormat: true},
 		{name: "null model", body: `{"object":"list","model":null,` + data + `}`, model: "mapped"},
+		{name: "empty model", body: `{"object":"list","model":"  ",` + data + `}`, model: "mapped"},
 		{name: "upstream model kept", body: `{"object":"list","model":"returned",` + data + `}`, model: "returned", recorded: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			recorder := httptest.NewRecorder()
 			c, _ := gin.CreateTestContext(recorder)
 			c.Request = httptest.NewRequest(http.MethodPost, "/v1/embeddings", nil)
-			info := &relaycommon.RelayInfo{
-				OriginModelName: "requested", RelayFormat: types.RelayFormatOpenAI, RelayMode: relayconstant.RelayModeEmbeddings,
-				StartTime:   time.Now(),
-				ChannelMeta: &relaycommon.ChannelMeta{UpstreamModelName: "mapped", IsModelMapped: true},
+			info := relaycommon.GenRelayInfoEmbedding(c, &dto.EmbeddingRequest{Model: "requested"})
+			info.OriginModelName = "requested"
+			info.ChannelMeta = &relaycommon.ChannelMeta{
+				UpstreamModelName: "mapped",
+				IsModelMapped:     true,
+				ChannelSetting:    dto.ChannelSettings{ForceFormat: tc.forceFormat},
 			}
 			usage, apiErr := openai.OpenaiHandler(c, info, &http.Response{
 				StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(tc.body)),

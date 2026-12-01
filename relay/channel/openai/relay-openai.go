@@ -11,7 +11,6 @@ import (
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/relay/channel/openrouter"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
-	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
@@ -338,18 +337,6 @@ func OpenaiHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Respo
 				return nil, types.NewOpenAIError(err, types.ErrorCodeBadResponseBody, http.StatusInternalServerError)
 			}
 		}
-		// The OpenAI embeddings schema requires a top-level model, and strict
-		// clients reject a response without one. Some self-hosted upstreams omit
-		// it, so fill in the model the upstream was asked for. This runs after
-		// ObserveResponseModel, so the filled value is not logged as returned.
-		if info.RelayMode == relayconstant.RelayModeEmbeddings && strings.TrimSpace(simpleResponse.Model) == "" {
-			if upstreamModel := info.GetUpstreamModelName(); upstreamModel != "" {
-				responseBody, err = ojson.SetBytes(responseBody, "model", upstreamModel)
-				if err != nil {
-					return nil, types.NewOpenAIError(err, types.ErrorCodeBadResponseBody, http.StatusInternalServerError)
-				}
-			}
-		}
 		if forceFormat {
 			responseBody, err = common.Marshal(simpleResponse)
 			if err != nil {
@@ -357,6 +344,19 @@ func OpenaiHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Respo
 			}
 		} else {
 			break
+		}
+	case types.RelayFormatEmbedding:
+		// The OpenAI embeddings schema requires a top-level model, and strict
+		// clients reject a response without one. Some self-hosted upstreams omit
+		// it, so fill in the model the upstream was asked for. This runs after
+		// ObserveResponseModel, so the filled value is not logged as returned.
+		if strings.TrimSpace(simpleResponse.Model) == "" {
+			if upstreamModel := info.GetUpstreamModelName(); upstreamModel != "" {
+				responseBody, err = ojson.SetBytes(responseBody, "model", upstreamModel)
+				if err != nil {
+					return nil, types.NewOpenAIError(err, types.ErrorCodeBadResponseBody, http.StatusInternalServerError)
+				}
+			}
 		}
 	case types.RelayFormatClaude:
 		convertResult, err := service.ConvertResponse(c, info, types.RelayFormatClaude, &simpleResponse)
