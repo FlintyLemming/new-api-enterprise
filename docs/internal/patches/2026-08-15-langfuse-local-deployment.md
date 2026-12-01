@@ -425,3 +425,11 @@ SELECT request_id FROM newapi.logs WHERE type IN (2,5)
 - 验证：`/api/status` 版本 `v1.0.0-rc.49-internal.20261117`；未登录访问 `GET /api/subscription/admin/settings` 返回 401（路由已注册）；`options` 表暂无 `subscription_setting.new_user_plan_id`，即未开启自动发放，行为与旧版相同。切换后日志里 75 个 relay 请求 200，唯一的 503 / `[ERR]` 是已有的 `deepseek-v4-flash-0731` 无可用渠道。
 - 待办：在「订阅管理 → 设置」里选择「5小时150M套餐」（plan 2）后才开始自动发放；588 号用户在功能上线前创建，需要手动补发。
 - 回滚：`docker tag ghcr.io/flintylemming/new-api-enterprise:internal-custom-5fe8ad1 ghcr.io/flintylemming/new-api-enterprise:internal-custom`，再执行同一条 `up -d`。旧版本会忽略 `subscription_setting.new_user_plan_id`；已经以 `new_user` 来源发放的订阅照常生效。
+
+## 26. 2026-12-01 embedding 响应补 `model` 修复镜像构建
+
+- 背景：Dify 1.7.1 在「OpenAI-API-compatible」里添加 `qwen3-embedding`（Endpoint 指向 8850）时凭据校验报 `Credentials validation failed: invalid response`。上游 embedding 服务不返回顶层 `model`，网关原样透传，而该 Dify 版本同期的插件（< 0.0.50）要求响应里有 `model`。当时 8850 响应头 `x-new-api-version` 为 `v1.0.0-rc.52-internal.20261128`；该版本的构建与上线本台账没有单独一节。
+- 改动：`fix/embedding-response-model`（从 `v1.0.0-rc.52` @ `04dfcbb71` 切出；本地 `main` 与 `enterprise/main` 仍停在 rc.49 `48a6c87f9`）以 `--no-ff` 合入 `internal-custom`，合并提交 `7c99f406c`，台账提交 `444c0348d`，详见 [patch 详情](fix-embedding-response-model.md)。本次不同步上游，基线仍为 rc.52。`75a3ad307..444c0348d` 只改了 `relay/` 两个文件和文档，没有表结构、设置或计费变化。
+- 合并后验证：`go build ./...`、`go vet ./relay/ ./relay/channel/openai/`、`go test ./relay/...` 通过；新测试 `TestEmbeddingResponseBackfillsMissingModel` 的 missing / null 两个用例在修复前失败、修复后通过。
+- 构建：`internal-custom` 快进推到 `enterprise`（`75a3ad307..444c0348d`），`444c0348d` 打轻量 tag `v1.0.0-rc.52-internal.20261201` 推送。Docker run 46620866425（09:52:25–09:59:20 UTC）成功，Release run 46620866220 同时触发（记录时仍在排队）。`:v1.0.0-rc.52-internal.20261201`、`:internal-custom`、`:latest` 是同一个多架构清单 `sha256:4f9acf8eebbe41d616fb647c27bffd17b4c2e1c820ee95859c087296c7c8affe`（label revision `444c0348d`，version `v1.0.0-rc.52-internal.20261201`）。
+- 上线：尚未切换 8850。上线照 §25 的流程：备份 compose / 容器 / 镜像信息，旧镜像本地另打回滚 tag，`docker pull` 后执行同一条 `up -d --no-deps --wait --wait-timeout 180 new-api`；迁移不变，不需要数据库彩排。上线后在 Dify 重新保存 `qwen3-embedding` 凭据验证，或请求 `/v1/embeddings` 确认响应顶层带 `model`。
