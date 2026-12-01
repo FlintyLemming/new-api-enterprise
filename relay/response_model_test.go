@@ -263,3 +263,46 @@ func TestResponseModelDoesNotRecordSynthesizedModel(t *testing.T) {
 	require.Nil(t, apiErr)
 	assert.Nil(t, info.ResponseModel)
 }
+
+func TestEmbeddingResponseBackfillsMissingModel(t *testing.T) {
+	// Strict OpenAI embedding clients (for example Dify's OpenAI-API-compatible
+	// credential check) reject a response without a top-level model.
+	gin.SetMode(gin.TestMode)
+	data := `"data":[{"object":"embedding","embedding":[0.1,0.2],"index":0}],"usage":{"prompt_tokens":2,"total_tokens":2}`
+	for _, tc := range []struct {
+		name     string
+		body     string
+		model    string
+		recorded bool
+	}{
+		{name: "missing model", body: `{"object":"list",` + data + `}`, model: "mapped"},
+		{name: "null model", body: `{"object":"list","model":null,` + data + `}`, model: "mapped"},
+		{name: "upstream model kept", body: `{"object":"list","model":"returned",` + data + `}`, model: "returned", recorded: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			recorder := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(recorder)
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/embeddings", nil)
+			info := &relaycommon.RelayInfo{
+				OriginModelName: "requested", RelayFormat: types.RelayFormatOpenAI, RelayMode: relayconstant.RelayModeEmbeddings,
+				StartTime:   time.Now(),
+				ChannelMeta: &relaycommon.ChannelMeta{UpstreamModelName: "mapped", IsModelMapped: true},
+			}
+			usage, apiErr := openai.OpenaiHandler(c, info, &http.Response{
+				StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(tc.body)),
+			})
+			require.Nil(t, apiErr)
+			require.NotNil(t, usage)
+			assert.Equal(t, 2, usage.TotalTokens)
+
+			var got dto.OpenAIEmbeddingResponse
+			require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &got))
+			assert.Equal(t, tc.model, got.Model)
+			require.Len(t, got.Data, 1)
+			assert.Equal(t, []float64{0.1, 0.2}, got.Data[0].Embedding)
+			assert.Equal(t, 2, got.Usage.TotalTokens)
+			// A model the gateway filled in is not an upstream observation.
+			assert.Equal(t, tc.recorded, info.ResponseModel != nil)
+		})
+	}
+}
