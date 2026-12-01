@@ -54,9 +54,12 @@
 13. **流式「完成后客户端断开」不再误记 client_gone**
    Anthropic 流没有 `[DONE]`，扫描器要等上游 EOF。客户端在收到 `message_stop` 后、上游 EOF 前断开时，原逻辑记为 `client_gone` / `context canceled`，已完整交付并计费的请求被当作流式错误。现在若响应已完成则按 `eof` 正常结束；终止事件之前的断开仍记 `client_gone`。
 
+14. **embedding 响应补齐 `model` 字段**
+   部分自托管 embedding 上游不返回顶层 `model`，网关原样透传后，老版 Dify（1.7.1 同期的 OpenAI-API-compatible 插件 < 0.0.50）添加模型时凭据校验报 `Credentials validation failed: invalid response`。现在 OpenAI 格式的 embedding 响应缺少 `model`（或为 null、空串）时，用实际请求上游的模型名补上；上游自己返回了的不改，补出来的值也不计入模型不一致告警。
+
 ### 构建与发布
 
-14. **镜像发布到本仓库 GHCR**
+15. **镜像发布到本仓库 GHCR**
    `docker-build.yml`（tag 触发）与 `docker-image-branch.yml`（手动指定分支）改推 `ghcr.io/<owner>/<repo>`，使用内置 `GITHUB_TOKEN` 登录，不依赖 Docker Hub secrets；版本 tag 构建同时发布浮动镜像 `:internal-custom`。
 
 ## 分支模型

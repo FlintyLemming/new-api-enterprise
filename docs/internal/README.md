@@ -50,6 +50,7 @@
 | —（直接提交） | 计费表达式 `is_workday(tz)`：按小米节假日 API 同步的中国大陆节假日/调休日历判断工作日，用于峰谷计价 | `internal-only` | 未提交 | `d4e7f7c18` | 2026-11-09 | [详情](patches/feat-cn-holiday-workday.md) |
 | `feature/channel-output-pacing` | 渠道输出限速：`output_tokens_per_second`（流式内存缓冲按速率下发）与 `output_pacing_non_stream`（非流式补足延迟），`OUTPUT_PACING_MAX_BUFFER_MB` 控上限 | `internal-only` | 未提交 | `5fe8ad1b7`（`93bbee5fd`） | 2026-11-12 | [部署台账 §23](patches/2026-08-15-langfuse-local-deployment.md#23-2026-11-12-渠道输出限速上线)（尚无独立 `patches/` 文档） |
 | `feat/new-user-default-subscription` | 新建账号（含 SSO 自动建号）在建号事务内自动获得管理员设定的默认订阅套餐；订阅管理页「设置」按钮配置 | `internal-only` | 未提交 | `3ecec49fc` | 2026-11-17 | [详情](patches/feat-new-user-default-subscription.md) |
+| `fix/embedding-response-model` | OpenAI 兼容 embedding 响应缺顶层 `model` 时用上游模型名补齐，修复 Dify 1.7.1 OpenAI-API-compatible 插件凭据校验 `invalid response` | `upstream-pending` | 未提交 | `7c99f406c`（`0f6c8e527`） | 2026-12-01 | [详情](patches/fix-embedding-response-model.md) |
 
 ## 已归档
 
