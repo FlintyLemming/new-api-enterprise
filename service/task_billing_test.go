@@ -396,19 +396,21 @@ func TestLogTaskConsumptionWithoutSnapshotKeepsRatioMode(t *testing.T) {
 // returned the deliverable itself, and flag results the gateway did not keep.
 // Only a task that finished at submit is timed: the request that logs an
 // asynchronous job, or an OpenAI image request still waiting for its upstream
-// task, has not seen the work end.
+// task, has not seen the work end. Only a task that succeeded at submit puts
+// its settled input_tokens and output_tokens facts in the token columns; an
+// immediate failure is charged nothing.
 func TestLogTaskConsumptionMarksInlineResultsAndDiscardedArtifacts(t *testing.T) {
 	for _, tc := range []struct {
-		name                           string
-		status                         model.TaskStatus
-		discarded                      bool
-		pinnedProtocol                 string
-		wantSync, wantKept, wantTiming bool
+		name                                       string
+		status                                     model.TaskStatus
+		discarded                                  bool
+		pinnedProtocol                             string
+		wantSync, wantKept, wantTiming, wantTokens bool
 	}{
-		{"asynchronous job", model.TaskStatusNotStart, false, "", false, true, false},
-		{"immediate result on a discarding route", model.TaskStatusSuccess, true, "", true, false, true},
-		{"openai image request waits for an asynchronous upstream task", model.TaskStatusNotStart, false, jsplugin.ProtocolOpenAIImage, true, true, false},
-		{"immediate failure", model.TaskStatusFailure, false, "", true, true, true},
+		{"asynchronous job", model.TaskStatusNotStart, false, "", false, true, false, false},
+		{"immediate result on a discarding route", model.TaskStatusSuccess, true, "", true, false, true, true},
+		{"openai image request waits for an asynchronous upstream task", model.TaskStatusNotStart, false, jsplugin.ProtocolOpenAIImage, true, true, false, false},
+		{"immediate failure", model.TaskStatusFailure, false, "", true, true, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			truncate(t)
@@ -427,6 +429,11 @@ func TestLogTaskConsumptionMarksInlineResultsAndDiscardedArtifacts(t *testing.T)
 				PriceData:         types.PriceData{ModelPrice: 0.03, Quota: 100, GroupRatioInfo: types.GroupRatioInfo{GroupRatio: 1}},
 				StartTime:         started,
 				FirstResponseTime: started.Add(1200 * time.Millisecond),
+				TieredBillingSnapshot: &billingexpr.BillingSnapshot{
+					ExprString:    `tier("base", u("input_tokens") * 0.2 / 1000000)`,
+					EstimatedTier: "base",
+					UsageFacts:    map[string]any{"input_tokens": float64(730), "output_tokens": float64(12)},
+				},
 			}
 			gin.SetMode(gin.TestMode)
 			ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
@@ -461,6 +468,13 @@ func TestLogTaskConsumptionMarksInlineResultsAndDiscardedArtifacts(t *testing.T)
 				assert.NotContains(t, other, "frt")
 				assert.NotContains(t, other, "duration_ms")
 				assert.Zero(t, log.UseTime)
+			}
+			if tc.wantTokens {
+				assert.Equal(t, 730, log.PromptTokens)
+				assert.Equal(t, 12, log.CompletionTokens)
+			} else {
+				assert.Zero(t, log.PromptTokens)
+				assert.Zero(t, log.CompletionTokens)
 			}
 		})
 	}
