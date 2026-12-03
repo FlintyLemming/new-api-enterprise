@@ -394,18 +394,21 @@ func TestLogTaskConsumptionWithoutSnapshotKeepsRatioMode(t *testing.T) {
 
 // Task logs distinguish jobs the client polls from requests whose HTTP call
 // returned the deliverable itself, and flag results the gateway did not keep.
+// Only a task that finished at submit is timed: the request that logs an
+// asynchronous job, or an OpenAI image request still waiting for its upstream
+// task, has not seen the work end.
 func TestLogTaskConsumptionMarksInlineResultsAndDiscardedArtifacts(t *testing.T) {
 	for _, tc := range []struct {
-		name               string
-		status             model.TaskStatus
-		discarded          bool
-		pinnedProtocol     string
-		wantSync, wantKept bool
+		name                           string
+		status                         model.TaskStatus
+		discarded                      bool
+		pinnedProtocol                 string
+		wantSync, wantKept, wantTiming bool
 	}{
-		{"asynchronous job", model.TaskStatusNotStart, false, "", false, true},
-		{"immediate result on a discarding route", model.TaskStatusSuccess, true, "", true, false},
-		{"openai image request waits for an asynchronous upstream task", model.TaskStatusNotStart, false, jsplugin.ProtocolOpenAIImage, true, true},
-		{"immediate failure", model.TaskStatusFailure, false, "", true, true},
+		{"asynchronous job", model.TaskStatusNotStart, false, "", false, true, false},
+		{"immediate result on a discarding route", model.TaskStatusSuccess, true, "", true, false, true},
+		{"openai image request waits for an asynchronous upstream task", model.TaskStatusNotStart, false, jsplugin.ProtocolOpenAIImage, true, true, false},
+		{"immediate failure", model.TaskStatusFailure, false, "", true, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			truncate(t)
@@ -415,11 +418,15 @@ func TestLogTaskConsumptionMarksInlineResultsAndDiscardedArtifacts(t *testing.T)
 			task := makeTask(userID, channelID, 100, 0, BillingSourceWallet, 0)
 			task.Status = tc.status
 			task.PrivateData.ResultDiscarded = tc.discarded
+			// The request started 1.5s ago and the upstream answered after 1.2s.
+			started := time.Now().Add(-1500 * time.Millisecond)
 			info := &relaycommon.RelayInfo{
 				UserId: userID, OriginModelName: "qwen-image-plus", UsingGroup: "default",
-				ChannelMeta:   &relaycommon.ChannelMeta{ChannelId: channelID},
-				TaskRelayInfo: &relaycommon.TaskRelayInfo{Action: "text_to_image"},
-				PriceData:     types.PriceData{ModelPrice: 0.03, Quota: 100, GroupRatioInfo: types.GroupRatioInfo{GroupRatio: 1}},
+				ChannelMeta:       &relaycommon.ChannelMeta{ChannelId: channelID},
+				TaskRelayInfo:     &relaycommon.TaskRelayInfo{Action: "text_to_image"},
+				PriceData:         types.PriceData{ModelPrice: 0.03, Quota: 100, GroupRatioInfo: types.GroupRatioInfo{GroupRatio: 1}},
+				StartTime:         started,
+				FirstResponseTime: started.Add(1200 * time.Millisecond),
 			}
 			gin.SetMode(gin.TestMode)
 			ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
@@ -443,6 +450,17 @@ func TestLogTaskConsumptionMarksInlineResultsAndDiscardedArtifacts(t *testing.T)
 				assert.NotContains(t, other, "result_discarded")
 			} else {
 				assert.Equal(t, true, other["result_discarded"])
+			}
+			if tc.wantTiming {
+				assert.Equal(t, float64(1200), other["frt"])
+				duration, ok := other["duration_ms"].(float64)
+				require.True(t, ok, "duration_ms: %v", other["duration_ms"])
+				assert.GreaterOrEqual(t, duration, float64(1500))
+				assert.GreaterOrEqual(t, log.UseTime, 1)
+			} else {
+				assert.NotContains(t, other, "frt")
+				assert.NotContains(t, other, "duration_ms")
+				assert.Zero(t, log.UseTime)
 			}
 		})
 	}

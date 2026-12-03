@@ -148,6 +148,20 @@ test('keeps log details open when the parent refreshes with unchanged data', asy
   expect(screen.getByRole('dialog')).toBeVisible()
 })
 
+test('synchronous task details show the first response time with the response time', async () => {
+  fireEvent.click(
+    renderPreview({
+      model_price: 0.25,
+      is_task: true,
+      task_sync: true,
+      frt: 1200,
+      duration_ms: 1500,
+    })
+  )
+  const dialog = await screen.findByRole('dialog')
+  expect(within(dialog).getByText('(FRT: 1.2s)')).toBeVisible()
+})
+
 test.each([
   {
     name: 'fixed expression zero price',
