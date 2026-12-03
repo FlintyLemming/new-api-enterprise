@@ -61,6 +61,11 @@ interface TimingMetricsCellProps {
   completionTokens: number
   frtMs?: number
   isStream: boolean
+  /**
+   * The task finished at submit, so its log records when the upstream
+   * answered; that time is shown like the first token of a stream.
+   */
+  isSyncTask?: boolean
   className?: string
   /**
    * `bar` (default) draws a full-height color segment beside the labels,
@@ -75,9 +80,10 @@ interface TimingMetricsCellProps {
 export function TimingMetricsCell(props: TimingMetricsCellProps) {
   const { t } = useTranslation()
   const indicator = props.indicator ?? 'bar'
-  const showFirstToken = props.isStream
   const firstTokenSeconds =
     props.frtMs != null && props.frtMs > 0 ? props.frtMs / 1000 : null
+  const showFirstToken =
+    props.isStream || (props.isSyncTask === true && firstTokenSeconds != null)
   const firstTokenVariant: StatusVariant =
     firstTokenSeconds == null
       ? 'neutral'

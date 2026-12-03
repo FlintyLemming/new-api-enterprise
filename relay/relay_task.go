@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -393,6 +394,10 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 		responseBody, _ := io.ReadAll(resp.Body)
 		return nil, service.TaskErrorWrapper(fmt.Errorf("%s", string(responseBody)), "fail_to_fetch_task", resp.StatusCode, common.UpstreamAddresses(c)...)
 	}
+	// The log of a task that finishes at submit shows this as its first
+	// response time. Retries share the RelayInfo, so the attempt that succeeds
+	// replaces the time an earlier attempt recorded.
+	info.FirstResponseTime = time.Now()
 
 	// 10. Parse only. The controller presents the response after the durable
 	// task barrier and billing settlement.

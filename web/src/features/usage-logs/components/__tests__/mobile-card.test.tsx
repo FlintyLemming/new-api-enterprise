@@ -303,6 +303,31 @@ it('labels a task whose result was returned in the response as synchronous', () 
   expect(screen.queryByText('Async')).not.toBeInTheDocument()
 })
 
+it('shows the first token time of a synchronous task beside its duration', () => {
+  renderLogs({
+    logs: [
+      {
+        ...log,
+        prompt_tokens: 0,
+        completion_tokens: 0,
+        use_time: 1,
+        other: JSON.stringify({
+          is_task: true,
+          task_sync: true,
+          frt: 1200,
+          duration_ms: 1500,
+        }),
+      },
+    ],
+  })
+  const timing = screen
+    .getByRole('button', { name: /^Time:/ })
+    .closest('[data-slot="log-time-and-timing"]') as HTMLElement
+  expect(within(timing).getByText('First token')).toBeVisible()
+  expect(within(timing).getByText('1.2s')).toBeVisible()
+  expect(within(timing).getByText('1.5s')).toBeVisible()
+})
+
 it('shows mapped model names in full when inspecting a mobile model badge', async () => {
   const user = userEvent.setup()
   renderLogs({

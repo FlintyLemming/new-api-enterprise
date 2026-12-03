@@ -800,7 +800,7 @@ export function DetailsDialog(props: DetailsDialogProps) {
                   )}
                 >
                   {formatUseTime(durationSeconds)}
-                  {props.log.is_stream &&
+                  {(props.log.is_stream || other?.task_sync === true) &&
                     other?.frt != null &&
                     other.frt > 0 && (
                       <span

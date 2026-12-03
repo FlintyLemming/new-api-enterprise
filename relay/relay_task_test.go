@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -767,6 +768,7 @@ export function parseTaskResult() { return {status:"SUCCESS"}; }
 			c.Set("group", "default")
 			info.UserGroup, info.UsingGroup = "default", "default"
 			info.OriginModelName = "declared-model"
+			info.StartTime = time.Now()
 			// An existing reservation stands in for the wallet so the fixture reaches the upstream call.
 			info.Billing = &imageReservation{limit: 1 << 30}
 			pinMappingOrderPlugin(t, c, source)
@@ -778,12 +780,16 @@ export function parseTaskResult() { return {status:"SUCCESS"}; }
 				assert.Equal(t, tc.status, taskErr.StatusCode)
 				assert.Contains(t, taskErr.Message, "upstream body")
 				assert.Nil(t, result)
+				assert.False(t, info.HasSendResponse(), "a rejected submission records no upstream response time")
 				return
 			}
 			require.Nil(t, taskErr, "submission error: %+v", taskErr)
 			require.NotNil(t, result)
 			assert.Equal(t, "job-42", result.UpstreamTaskID)
 			assert.JSONEq(t, `{"status":`+strconv.Itoa(tc.status)+`}`, string(result.TaskData))
+			// The task log shows it as the first response time of a task that
+			// finishes at submit.
+			assert.True(t, info.HasSendResponse(), "an accepted submission records when the upstream answered")
 		})
 	}
 }
