@@ -87,20 +87,34 @@ func LogTaskConsumption(c *gin.Context, info *relaycommon.RelayInfo, task *model
 	// request that logs an asynchronous job, or an OpenAI image request still
 	// waiting for its upstream task, has not seen the work end.
 	var useTimeMillis int64
+	var promptTokens, completionTokens int
 	if task != nil && (task.Status == model.TaskStatusSuccess || task.Status == model.TaskStatusFailure) {
 		useTimeMillis = time.Since(info.StartTime).Milliseconds()
 		other.SetPublic("frt", float64(info.FirstResponseTime.Sub(info.StartTime).Milliseconds()))
 	}
+	// A task that succeeded at submit was billed on its settled usage facts,
+	// so its input_tokens and output_tokens facts fill the token columns. An
+	// immediate failure is charged nothing and keeps the reserved facts.
+	if snap := info.TieredBillingSnapshot; snap != nil && task != nil && task.Status == model.TaskStatusSuccess {
+		if tokens, ok := snap.UsageFacts["input_tokens"].(float64); ok && tokens > 0 {
+			promptTokens = common.QuotaRound(tokens)
+		}
+		if tokens, ok := snap.UsageFacts["output_tokens"].(float64); ok && tokens > 0 {
+			completionTokens = common.QuotaRound(tokens)
+		}
+	}
 	model.RecordConsumeLog(c, info.UserId, model.RecordConsumeLogParams{
-		ChannelId:     info.ChannelId,
-		ModelName:     info.OriginModelName,
-		TokenName:     tokenName,
-		Quota:         info.PriceData.Quota,
-		Content:       logContent,
-		TokenId:       info.TokenId,
-		UseTimeMillis: useTimeMillis,
-		Group:         info.UsingGroup,
-		Other:         other,
+		ChannelId:        info.ChannelId,
+		PromptTokens:     promptTokens,
+		CompletionTokens: completionTokens,
+		ModelName:        info.OriginModelName,
+		TokenName:        tokenName,
+		Quota:            info.PriceData.Quota,
+		Content:          logContent,
+		TokenId:          info.TokenId,
+		UseTimeMillis:    useTimeMillis,
+		Group:            info.UsingGroup,
+		Other:            other,
 	})
 	model.UpdateUserUsedQuotaAndRequestCount(info.UserId, info.PriceData.Quota)
 	model.UpdateChannelUsedQuota(info.ChannelId, info.PriceData.Quota)
