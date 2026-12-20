@@ -14,6 +14,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/exchange_key"
 	"github.com/gin-gonic/gin"
@@ -200,6 +201,69 @@ func TestExchangeKeyAuthBannedUserReturns403(t *testing.T) {
 
 	require.Equal(t, http.StatusForbidden, response.Code)
 	assert.Contains(t, response.Body.String(), i18n.Translate(i18n.LangEn, i18n.MsgAuthUserBanned))
+}
+
+func TestExchangeKeyAuthEarlyNativeErrorUsesPluginEnvelope(t *testing.T) {
+	setupExchangeKeyAuthTest(t)
+	enableExchangeKeyAuth(t)
+	createExchangeKeyUser(t, "banned-user", "default", common.UserStatusDisabled, common.RoleCommonUser)
+
+	plugin, err := jsplugin.CompilePlugin(`
+export const meta = {
+  apiVersion: 1, key: "ek-early", name: "EK Early", version: "1.0.0", author: {name: "test"},
+  models: ["ek-model"], fetchMode: "per_task", earlyNativeError: true,
+  routes: [{method: "POST", path: "/ek-early/submit", type: "submit", decode: "decode", render: "render"}],
+};
+export function buildSubmitRequest() { return {url: "https://example.com"}; }
+export function parseSubmitResponse() { return {taskId: "1"}; }
+export function buildQueryRequest() { return {url: "https://example.com"}; }
+export function parseTaskResult() { return {status: "SUCCESS"}; }
+export const native = {
+  decode() { throw new Error("must not run"); },
+  render() { return {ok: true}; },
+  error(ctx, err) { return {vendor: "ek-early", code: err.code, status: err.httpStatus}; },
+};`, jsplugin.Options{})
+	require.NoError(t, err)
+
+	binding := jsplugin.RouteBinding{Plugin: plugin, Route: plugin.Meta.Routes[0]}
+	pinned := jsplugin.PinnedRoute{Plugin: plugin, Route: plugin.Meta.Routes[0], Candidates: []jsplugin.RouteBinding{binding}}
+
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	router.POST("/ek-early/submit", func(c *gin.Context) {
+		c.Set(jsplugin.ContextKeyPinnedRoute, pinned)
+		c.Next()
+	}, TokenAuth(), writeExchangeKeyAuthContext)
+
+	for _, tc := range []struct {
+		name     string
+		auth     string
+		status   int
+		wantJSON string
+	}{
+		{
+			name:     "invalid token falls back to plugin 401 envelope",
+			auth:     "Bearer sk-unknown-" + strings.Repeat("0", 64),
+			status:   http.StatusUnauthorized,
+			wantJSON: `{"vendor":"ek-early","code":"authentication_error","status":401}`,
+		},
+		{
+			name:     "banned exchange-key user uses plugin 403 envelope",
+			auth:     "Bearer " + exchangeKey("banned-user"),
+			status:   http.StatusForbidden,
+			wantJSON: `{"vendor":"ek-early","code":"permission_denied","status":403}`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/ek-early/submit", nil)
+			req.Header.Set("Authorization", tc.auth)
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+			require.Equal(t, tc.status, rec.Code, rec.Body.String())
+			assert.JSONEq(t, tc.wantJSON, rec.Body.String())
+			assert.NotContains(t, rec.Body.String(), "new_api_error")
+		})
+	}
 }
 
 func TestExchangeKeyAuthOrdinary48CharToken(t *testing.T) {

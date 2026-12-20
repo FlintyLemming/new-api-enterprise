@@ -206,6 +206,53 @@ func TestUserIpLimitMiddlewareRedisFailure(t *testing.T) {
 	assert.Empty(t, response.Body.String())
 }
 
+func TestUserIpLimitMiddlewareCanceledRequestReturns499(t *testing.T) {
+	useRateLimitMiniRedis(t)
+	setUserIpLimitSettings(t, 1, 10, "")
+	resetMemoryUserIpLimiter()
+
+	canceledContext := func() context.Context {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		return ctx
+	}
+	expiredContext := func() context.Context {
+		ctx, cancel := context.WithDeadline(context.Background(), time.Unix(0, 0))
+		cancel()
+		return ctx
+	}
+
+	for _, tc := range []struct {
+		name       string
+		requestCtx func() context.Context
+		wantStatus int
+	}{
+		{name: "client canceled aborts with 499", requestCtx: canceledContext, wantStatus: statusClientClosedRequest},
+		{name: "deadline exceeded fails closed with 500", requestCtx: expiredContext, wantStatus: http.StatusInternalServerError},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			handlerCalled := false
+			router := newUserIpLimitRouter(t)
+			router.GET("/relay", func(c *gin.Context) {
+				c.Set("id", 48)
+				c.Next()
+			}, UserIpLimit(), func(c *gin.Context) {
+				handlerCalled = true
+				c.Status(http.StatusNoContent)
+			})
+
+			request := httptest.NewRequest(http.MethodGet, "/relay", nil).WithContext(tc.requestCtx())
+			request.RemoteAddr = "192.0.2.10:12345"
+			recorder := httptest.NewRecorder()
+			router.ServeHTTP(recorder, request)
+
+			assert.Equal(t, tc.wantStatus, recorder.Code)
+			assert.Empty(t, recorder.Body.String())
+			assert.False(t, handlerCalled)
+		})
+	}
+}
+
 func TestClearUserIpLimitRecords(t *testing.T) {
 	useRateLimitMiniRedis(t)
 	resetMemoryUserIpLimiter()

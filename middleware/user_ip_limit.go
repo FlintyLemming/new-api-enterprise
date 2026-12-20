@@ -180,6 +180,10 @@ func UserIpLimit() func(c *gin.Context) {
 			var err error
 			allowed, _, err = redisUserIpLimitTake(c.Request.Context(), userID, clientIP, limit, windowSeconds, nowSeconds)
 			if err != nil {
+				if requestCanceledByClient(c, err) {
+					c.AbortWithStatus(statusClientClosedRequest)
+					return
+				}
 				logger.LogError(c.Request.Context(), fmt.Sprintf("user IP limit check failed (user=%d): %v", userID, err))
 				c.Status(http.StatusInternalServerError)
 				c.Abort()

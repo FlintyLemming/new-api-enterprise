@@ -132,6 +132,7 @@ export interface ChannelSettings {
   tls_insecure_skip_verify?: boolean
   output_tokens_per_second?: number
   output_pacing_non_stream?: boolean
+  no_charge_empty_failure?: boolean
 }
 
 export interface ChannelOtherSettings {

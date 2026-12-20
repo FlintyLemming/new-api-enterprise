@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -128,4 +129,21 @@ func TestGetUsageUsesUserQuotaForExchangeKey(t *testing.T) {
 	assert.Equal(t, "list", usage.Object)
 	expected := float64(exchangeKeyBillingUsedQuota) / common.QuotaPerUnit * 100
 	assert.InDelta(t, expected, usage.TotalUsage, 1e-9)
+}
+
+func TestGetLogByKeyRedactsNetworkErrorForExchangeKey(t *testing.T) {
+	user := setupExchangeKeyBillingTest(t)
+	require.NoError(t, model.LOG_DB.Callback().Query().Before("gorm:query").Register("test:exchange_key_log_net_err", func(tx *gorm.DB) {
+		_ = tx.AddError(errors.New("dial tcp 10.0.0.1:5432: connect: connection refused"))
+	}))
+	c, recorder := exchangeKeyBillingContext(t, user.Id)
+	c.Request = httptest.NewRequest(http.MethodGet, "/api/log/token", nil)
+
+	GetLogByKey(c)
+
+	require.Equal(t, http.StatusOK, recorder.Code)
+	body := recorder.Body.String()
+	assert.Contains(t, body, `"success":false`)
+	assert.Contains(t, body, "Network connection failed or server not responding")
+	assert.NotContains(t, body, "10.0.0.1:5432")
 }

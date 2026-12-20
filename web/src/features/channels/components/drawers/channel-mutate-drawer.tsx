@@ -346,6 +346,7 @@ const SENSITIVE_FORM_FIELDS = [
   'output_tokens_per_second',
   'output_pacing_non_stream',
   'cache_prompt_token_semantic',
+  'no_charge_empty_failure',
   'pass_through_body_enabled',
   'responses_websocket_enabled',
   'system_prompt',

@@ -299,6 +299,7 @@ export const channelFormSchema = z
     tls_insecure_skip_verify: z.boolean().optional(),
     output_tokens_per_second: z.number().optional(),
     output_pacing_non_stream: z.boolean().optional(),
+    no_charge_empty_failure: z.boolean().optional(),
     pass_through_body_enabled: z.boolean().optional(),
     responses_websocket_enabled: z.boolean().optional(),
     system_prompt: z.string().optional(),
@@ -519,6 +520,7 @@ export const CHANNEL_FORM_DEFAULT_VALUES: ChannelFormValues = {
   tls_insecure_skip_verify: false,
   output_tokens_per_second: 0,
   output_pacing_non_stream: false,
+  no_charge_empty_failure: false,
   pass_through_body_enabled: false,
   responses_websocket_enabled: false,
   system_prompt: '',
@@ -579,6 +581,7 @@ export function transformChannelToFormDefaults(
     tls_insecure_skip_verify: false,
     output_tokens_per_second: 0,
     output_pacing_non_stream: false,
+    no_charge_empty_failure: false,
     pass_through_body_enabled: false,
     responses_websocket_enabled: false,
     system_prompt: '',
@@ -618,6 +621,7 @@ export function transformChannelToFormDefaults(
             ? parsed.output_tokens_per_second
             : 0,
         output_pacing_non_stream: parsed.output_pacing_non_stream === true,
+        no_charge_empty_failure: parsed.no_charge_empty_failure === true,
         pass_through_body_enabled: parsed.pass_through_body_enabled || false,
         responses_websocket_enabled:
           parsed.responses_websocket_enabled === true,
@@ -811,6 +815,9 @@ export function buildSettingJSON(formData: ChannelFormValues): string {
   }
   if (formData.output_pacing_non_stream === true) {
     settingObj.output_pacing_non_stream = true
+  }
+  if (formData.no_charge_empty_failure === true) {
+    settingObj.no_charge_empty_failure = true
   }
 
   const cacheSemantic = normalizeCachePromptTokenSemantic(

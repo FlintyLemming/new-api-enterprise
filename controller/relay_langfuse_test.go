@@ -158,9 +158,21 @@ func TestRelayFinalizerOrdersBillingResponseAndTelemetry(t *testing.T) {
 	closure := finalizer(t, relay)
 
 	setMessage := singleCall(t, closure, "newAPIError.SetMessage")
+	streamError := singleCall(t, closure, "helper.StreamErrorData")
 	finish := singleCall(t, closure, "langfuse.Finish")
 	assert.Less(t, setMessage, finish,
 		"the root output must be the normalized error the client actually received")
+	assert.Less(t, streamError, finish,
+		"a streaming error frame must be written before Langfuse freezes the root output")
+
+	// No early return inside the finalizer may bypass langfuse.Finish (which
+	// would leak the in-flight capture budget on mid-stream or waived errors).
+	ast.Inspect(closure.Body, func(node ast.Node) bool {
+		if ret, ok := node.(*ast.ReturnStmt); ok {
+			assert.Greater(t, ret.Pos(), finish, "finalizer must not return before langfuse.Finish")
+		}
+		return true
+	})
 
 	// Defers run in reverse order: the refund defer is registered after the
 	// finalizer, so the refund and violation fee settle before the response.
