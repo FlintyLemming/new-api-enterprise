@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -19,6 +20,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+var inMemoryRateLimitTestIPSeq atomic.Uint32
 
 func useRateLimitMiniRedis(t *testing.T) (*miniredis.Miniredis, *redis.Client) {
 	t.Helper()
@@ -288,5 +291,196 @@ func TestGlobalWebRateLimitCountsFrontendFilesInStaticBucket(t *testing.T) {
 		webCount, err := redisServer.Get(redisIPRateLimitKey("GW", clientIP))
 		require.NoError(t, err)
 		assert.Equal(t, "1", webCount)
+	})
+}
+
+func TestAuthRefreshAndTokenUsageRateLimitsUseIndependentBuckets(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	assert.True(t, common.AuthRefreshRateLimitEnable)
+	assert.Equal(t, 300, common.AuthRefreshRateLimitNum)
+	assert.Equal(t, int64(10*60), common.AuthRefreshRateLimitDuration)
+	assert.True(t, common.TokenUsageRateLimitEnable)
+	assert.Equal(t, 300, common.TokenUsageRateLimitNum)
+	assert.Equal(t, int64(10*60), common.TokenUsageRateLimitDuration)
+	assert.Equal(t, 20, common.CriticalRateLimitNum)
+	assert.Equal(t, int64(20*60), common.CriticalRateLimitDuration)
+	assert.LessOrEqual(t, time.Duration(common.AuthRefreshRateLimitDuration)*time.Second, common.RateLimitKeyExpirationDuration)
+	assert.LessOrEqual(t, time.Duration(common.TokenUsageRateLimitDuration)*time.Second, common.RateLimitKeyExpirationDuration)
+
+	previousCriticalEnable, previousCriticalNum, previousCriticalDuration := common.CriticalRateLimitEnable, common.CriticalRateLimitNum, common.CriticalRateLimitDuration
+	previousAuthRefreshEnable, previousAuthRefreshNum, previousAuthRefreshDuration := common.AuthRefreshRateLimitEnable, common.AuthRefreshRateLimitNum, common.AuthRefreshRateLimitDuration
+	previousTokenUsageEnable, previousTokenUsageNum, previousTokenUsageDuration := common.TokenUsageRateLimitEnable, common.TokenUsageRateLimitNum, common.TokenUsageRateLimitDuration
+	t.Cleanup(func() {
+		common.CriticalRateLimitEnable, common.CriticalRateLimitNum, common.CriticalRateLimitDuration = previousCriticalEnable, previousCriticalNum, previousCriticalDuration
+		common.AuthRefreshRateLimitEnable, common.AuthRefreshRateLimitNum, common.AuthRefreshRateLimitDuration = previousAuthRefreshEnable, previousAuthRefreshNum, previousAuthRefreshDuration
+		common.TokenUsageRateLimitEnable, common.TokenUsageRateLimitNum, common.TokenUsageRateLimitDuration = previousTokenUsageEnable, previousTokenUsageNum, previousTokenUsageDuration
+	})
+
+	t.Run("isolated redis buckets and Retry-After", func(t *testing.T) {
+		redisServer, _ := useRateLimitMiniRedis(t)
+		common.CriticalRateLimitEnable, common.CriticalRateLimitNum, common.CriticalRateLimitDuration = true, 1, 120
+		common.AuthRefreshRateLimitEnable, common.AuthRefreshRateLimitNum, common.AuthRefreshRateLimitDuration = true, 2, 41
+		common.TokenUsageRateLimitEnable, common.TokenUsageRateLimitNum, common.TokenUsageRateLimitDuration = true, 2, 43
+
+		router := gin.New()
+		require.NoError(t, router.SetTrustedProxies(nil))
+		router.GET("/usage", TokenUsageRateLimit(), func(c *gin.Context) { c.Status(http.StatusNoContent) })
+		router.GET("/refresh", AuthRefreshRateLimit(), func(c *gin.Context) { c.Status(http.StatusNoContent) })
+		router.GET("/critical", CriticalRateLimit(), func(c *gin.Context) { c.Status(http.StatusNoContent) })
+
+		const clientIP = "192.0.2.80"
+		const remoteAddr = clientIP + ":12345"
+
+		for range 2 {
+			assert.Equal(t, http.StatusNoContent, performRateLimitRequest(router, "/usage", remoteAddr).Code)
+		}
+		usageLimited := performRateLimitRequest(router, "/usage", remoteAddr)
+		assert.Equal(t, http.StatusTooManyRequests, usageLimited.Code)
+		assert.Equal(t, "43", usageLimited.Header().Get("Retry-After"))
+		assert.Empty(t, usageLimited.Body.String())
+		assert.False(t, redisServer.Exists(redisIPRateLimitKey("AR", clientIP)))
+		assert.False(t, redisServer.Exists(redisIPRateLimitKey("CT", clientIP)))
+
+		for range 2 {
+			assert.Equal(t, http.StatusNoContent, performRateLimitRequest(router, "/refresh", remoteAddr).Code)
+		}
+		refreshLimited := performRateLimitRequest(router, "/refresh", remoteAddr)
+		assert.Equal(t, http.StatusTooManyRequests, refreshLimited.Code)
+		assert.Equal(t, "41", refreshLimited.Header().Get("Retry-After"))
+		assert.Empty(t, refreshLimited.Body.String())
+		assert.False(t, redisServer.Exists(redisIPRateLimitKey("CT", clientIP)))
+
+		assert.Equal(t, http.StatusNoContent, performRateLimitRequest(router, "/critical", remoteAddr).Code)
+		criticalLimited := performRateLimitRequest(router, "/critical", remoteAddr)
+		assert.Equal(t, http.StatusTooManyRequests, criticalLimited.Code)
+		assert.Equal(t, "120", criticalLimited.Header().Get("Retry-After"))
+		assert.Empty(t, criticalLimited.Body.String())
+
+		tuCount, err := redisServer.Get(redisIPRateLimitKey("TU", clientIP))
+		require.NoError(t, err)
+		assert.Equal(t, "3", tuCount)
+		assert.Equal(t, 43*time.Second, redisServer.TTL(redisIPRateLimitKey("TU", clientIP)))
+
+		arCount, err := redisServer.Get(redisIPRateLimitKey("AR", clientIP))
+		require.NoError(t, err)
+		assert.Equal(t, "3", arCount)
+		assert.Equal(t, 41*time.Second, redisServer.TTL(redisIPRateLimitKey("AR", clientIP)))
+
+		ctCount, err := redisServer.Get(redisIPRateLimitKey("CT", clientIP))
+		require.NoError(t, err)
+		assert.Equal(t, "2", ctCount)
+		assert.Equal(t, 120*time.Second, redisServer.TTL(redisIPRateLimitKey("CT", clientIP)))
+
+		// Verify exhausting AR also leaves TU and CT untouched on an independent IP.
+		const otherIP = "192.0.2.81"
+		const otherAddr = otherIP + ":12345"
+		for range 2 {
+			assert.Equal(t, http.StatusNoContent, performRateLimitRequest(router, "/refresh", otherAddr).Code)
+		}
+		assert.Equal(t, http.StatusTooManyRequests, performRateLimitRequest(router, "/refresh", otherAddr).Code)
+		for range 2 {
+			assert.Equal(t, http.StatusNoContent, performRateLimitRequest(router, "/usage", otherAddr).Code)
+		}
+		assert.Equal(t, http.StatusTooManyRequests, performRateLimitRequest(router, "/usage", otherAddr).Code)
+		assert.False(t, redisServer.Exists(redisIPRateLimitKey("CT", otherIP)))
+	})
+
+	t.Run("enable and disable toggles", func(t *testing.T) {
+		redisServer, _ := useRateLimitMiniRedis(t)
+		common.CriticalRateLimitEnable, common.CriticalRateLimitNum, common.CriticalRateLimitDuration = true, 1, 120
+		common.AuthRefreshRateLimitEnable, common.AuthRefreshRateLimitNum, common.AuthRefreshRateLimitDuration = false, 1, 41
+		common.TokenUsageRateLimitEnable, common.TokenUsageRateLimitNum, common.TokenUsageRateLimitDuration = false, 1, 43
+
+		router := gin.New()
+		require.NoError(t, router.SetTrustedProxies(nil))
+		router.GET("/usage", TokenUsageRateLimit(), func(c *gin.Context) { c.Status(http.StatusNoContent) })
+		router.GET("/refresh", AuthRefreshRateLimit(), func(c *gin.Context) { c.Status(http.StatusNoContent) })
+		router.GET("/critical", CriticalRateLimit(), func(c *gin.Context) { c.Status(http.StatusNoContent) })
+
+		const clientIP = "192.0.2.82"
+		const remoteAddr = clientIP + ":12345"
+
+		for range 4 {
+			assert.Equal(t, http.StatusNoContent, performRateLimitRequest(router, "/usage", remoteAddr).Code)
+			assert.Equal(t, http.StatusNoContent, performRateLimitRequest(router, "/refresh", remoteAddr).Code)
+		}
+		assert.False(t, redisServer.Exists(redisIPRateLimitKey("TU", clientIP)))
+		assert.False(t, redisServer.Exists(redisIPRateLimitKey("AR", clientIP)))
+
+		assert.Equal(t, http.StatusNoContent, performRateLimitRequest(router, "/critical", remoteAddr).Code)
+		assert.Equal(t, http.StatusTooManyRequests, performRateLimitRequest(router, "/critical", remoteAddr).Code)
+		assert.True(t, redisServer.Exists(redisIPRateLimitKey("CT", clientIP)))
+	})
+
+	t.Run("fail closed on redis error", func(t *testing.T) {
+		_, redisClient := useRateLimitMiniRedis(t)
+		require.NoError(t, redisClient.Close())
+
+		common.AuthRefreshRateLimitEnable, common.AuthRefreshRateLimitNum, common.AuthRefreshRateLimitDuration = true, 2, 41
+		common.TokenUsageRateLimitEnable, common.TokenUsageRateLimitNum, common.TokenUsageRateLimitDuration = true, 2, 43
+
+		handlerCalled := false
+		router := gin.New()
+		require.NoError(t, router.SetTrustedProxies(nil))
+		router.GET("/refresh", AuthRefreshRateLimit(), func(c *gin.Context) {
+			handlerCalled = true
+			c.Status(http.StatusNoContent)
+		})
+		router.GET("/usage", TokenUsageRateLimit(), func(c *gin.Context) {
+			handlerCalled = true
+			c.Status(http.StatusNoContent)
+		})
+
+		refreshResp := performRateLimitRequest(router, "/refresh", "192.0.2.83:12345")
+		assert.Equal(t, http.StatusInternalServerError, refreshResp.Code)
+		assert.Empty(t, refreshResp.Body.String())
+
+		usageResp := performRateLimitRequest(router, "/usage", "192.0.2.83:12345")
+		assert.Equal(t, http.StatusInternalServerError, usageResp.Code)
+		assert.Empty(t, usageResp.Body.String())
+
+		assert.False(t, handlerCalled)
+	})
+
+	t.Run("isolated in-memory buckets", func(t *testing.T) {
+		previousRedisEnabled := common.RedisEnabled
+		t.Cleanup(func() {
+			common.RedisEnabled = previousRedisEnabled
+		})
+		common.RedisEnabled = false
+		common.CriticalRateLimitEnable, common.CriticalRateLimitNum, common.CriticalRateLimitDuration = true, 1, 120
+		common.AuthRefreshRateLimitEnable, common.AuthRefreshRateLimitNum, common.AuthRefreshRateLimitDuration = true, 2, 41
+		common.TokenUsageRateLimitEnable, common.TokenUsageRateLimitNum, common.TokenUsageRateLimitDuration = true, 2, 43
+
+		router := gin.New()
+		require.NoError(t, router.SetTrustedProxies(nil))
+		router.GET("/usage", TokenUsageRateLimit(), func(c *gin.Context) { c.Status(http.StatusNoContent) })
+		router.GET("/refresh", AuthRefreshRateLimit(), func(c *gin.Context) { c.Status(http.StatusNoContent) })
+		router.GET("/critical", CriticalRateLimit(), func(c *gin.Context) { c.Status(http.StatusNoContent) })
+
+		remoteAddr := fmt.Sprintf("[2001:db8::%x]:12345", inMemoryRateLimitTestIPSeq.Add(1))
+
+		for range 2 {
+			assert.Equal(t, http.StatusNoContent, performRateLimitRequest(router, "/usage", remoteAddr).Code)
+		}
+		usageLimited := performRateLimitRequest(router, "/usage", remoteAddr)
+		assert.Equal(t, http.StatusTooManyRequests, usageLimited.Code)
+		assert.Equal(t, "43", usageLimited.Header().Get("Retry-After"))
+		assert.Empty(t, usageLimited.Body.String())
+
+		for range 2 {
+			assert.Equal(t, http.StatusNoContent, performRateLimitRequest(router, "/refresh", remoteAddr).Code)
+		}
+		refreshLimited := performRateLimitRequest(router, "/refresh", remoteAddr)
+		assert.Equal(t, http.StatusTooManyRequests, refreshLimited.Code)
+		assert.Equal(t, "41", refreshLimited.Header().Get("Retry-After"))
+		assert.Empty(t, refreshLimited.Body.String())
+
+		assert.Equal(t, http.StatusNoContent, performRateLimitRequest(router, "/critical", remoteAddr).Code)
+		criticalLimited := performRateLimitRequest(router, "/critical", remoteAddr)
+		assert.Equal(t, http.StatusTooManyRequests, criticalLimited.Code)
+		assert.Equal(t, "120", criticalLimited.Header().Get("Retry-After"))
+		assert.Empty(t, criticalLimited.Body.String())
 	})
 }

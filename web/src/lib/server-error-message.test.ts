@@ -118,4 +118,82 @@ describe('server error message mapping', () => {
       await i18next.changeLanguage('en')
     }
   })
+
+  test('maps empty-body and HTML proxy 429 responses to localized Too many requests', async () => {
+    i18next.addResourceBundle('zhCN', 'translation', {
+      'Too many requests': '请求过于频繁',
+    })
+    const emptyBody429 = {
+      isAxiosError: true,
+      message: 'Request failed with status code 429',
+      response: { status: 429, data: '' },
+    }
+    const htmlProxy429 = {
+      isAxiosError: true,
+      message: 'Request failed with status code 429',
+      response: {
+        status: 429,
+        data: '<!doctype html><html><body>429 Too Many Requests</body></html>',
+      },
+    }
+
+    expect(getServerErrorMessage(emptyBody429)).toBe('Too many requests')
+    expect(getServerErrorMessage(htmlProxy429)).toBe('Too many requests')
+
+    await i18next.changeLanguage('zhCN')
+    try {
+      expect(getServerErrorMessage(emptyBody429)).toBe('请求过于频繁')
+      expect(getServerErrorMessage(htmlProxy429)).toBe('请求过于频繁')
+    } finally {
+      await i18next.changeLanguage('en')
+    }
+  })
+
+  test('preserves structured server messages on HTTP 429 responses', async () => {
+    i18next.addResourceBundle('zhCN', 'translation', {
+      'Too many requests': '请求过于频繁',
+      'Email verification rate limit reached. Try again in {{seconds}}s.':
+        '邮箱验证请求过于频繁，请 {{seconds}} 秒后重试。',
+    })
+
+    expect(
+      getServerErrorMessage({
+        isAxiosError: true,
+        message: 'Request failed with status code 429',
+        response: {
+          status: 429,
+          data: {
+            success: false,
+            code: 'AUTH_SESSION_ISSUANCE_LIMIT',
+            message: 'raw detail',
+          },
+        },
+      })
+    ).toBe(
+      'Too many login sessions were created recently. Please wait for the rolling window to pass, then try again.'
+    )
+
+    await i18next.changeLanguage('zhCN')
+    try {
+      expect(
+        getServerErrorMessage({
+          isAxiosError: true,
+          message: 'Request failed with status code 429',
+          response: {
+            status: 429,
+            data: {
+              success: false,
+              message:
+                'Email verification rate limit reached. Try again in 60s.',
+              message_key:
+                'Email verification rate limit reached. Try again in {{seconds}}s.',
+              message_params: { seconds: 60 },
+            },
+          },
+        })
+      ).toBe('邮箱验证请求过于频繁，请 60 秒后重试。')
+    } finally {
+      await i18next.changeLanguage('en')
+    }
+  })
 })

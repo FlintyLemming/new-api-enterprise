@@ -44,6 +44,7 @@ const originalAdapter = api.defaults.adapter
 
 afterEach(() => {
   api.defaults.adapter = originalAdapter
+  vi.unstubAllEnvs()
   vi.restoreAllMocks()
   useAuthStore.getState().auth.reset()
   window.history.replaceState({}, '', '/')
@@ -304,23 +305,23 @@ it.each([200, 401])(
       access_expires_at: 2_000_000_000,
     }
     const open = vi.spyOn(XMLHttpRequest.prototype, 'open')
-    vi.spyOn(XMLHttpRequest.prototype, 'send').mockImplementation(
-      function (this: XMLHttpRequest) {
-        Object.defineProperties(this, {
-          status: { value: refreshStatus, configurable: true },
-          statusText: { value: 'Refresh response', configurable: true },
-          responseText: {
-            value: JSON.stringify({
-              success: refreshStatus === 200,
-              data: fresh,
-            }),
-            configurable: true,
-          },
-          readyState: { value: 4, configurable: true },
-        })
-        this.onloadend?.(new ProgressEvent('loadend'))
-      }
-    )
+    vi.spyOn(XMLHttpRequest.prototype, 'send').mockImplementation(function (
+      this: XMLHttpRequest
+    ) {
+      Object.defineProperties(this, {
+        status: { value: refreshStatus, configurable: true },
+        statusText: { value: 'Refresh response', configurable: true },
+        responseText: {
+          value: JSON.stringify({
+            success: refreshStatus === 200,
+            data: fresh,
+          }),
+          configurable: true,
+        },
+        readyState: { value: 4, configurable: true },
+      })
+      this.onloadend?.(new ProgressEvent('loadend'))
+    })
     let requests = 0
     api.defaults.adapter = async (config) => {
       requests++
@@ -440,5 +441,168 @@ it('rejects an unsuccessful setting update so callers cannot proceed as if it sa
   ])
   expect(success).not.toHaveBeenCalled()
   unmount()
+  client.clear()
+})
+
+it('maps empty-body and HTML 429 errors in AuthOperationError.from while preserving structured 429 errors', () => {
+  const empty429 = new AxiosError(
+    'Request failed with status code 429',
+    'ERR_BAD_REQUEST',
+    undefined,
+    undefined,
+    {
+      data: '',
+      status: 429,
+      statusText: 'Too Many Requests',
+      headers: {},
+      config: { headers: new AxiosHeaders() },
+    }
+  )
+  const html429 = new AxiosError(
+    'Request failed with status code 429',
+    'ERR_BAD_REQUEST',
+    undefined,
+    undefined,
+    {
+      data: '<html><body>429 Too Many Requests</body></html>',
+      status: 429,
+      statusText: 'Too Many Requests',
+      headers: {},
+      config: { headers: new AxiosHeaders() },
+    }
+  )
+  const issuanceLimit429 = new AxiosError(
+    'Request failed with status code 429',
+    'ERR_BAD_REQUEST',
+    undefined,
+    undefined,
+    {
+      data: { code: 'AUTH_SESSION_ISSUANCE_LIMIT', message: 'raw detail' },
+      status: 429,
+      statusText: 'Too Many Requests',
+      headers: {},
+      config: { headers: new AxiosHeaders() },
+    }
+  )
+  const emailRateLimit429 = new AxiosError(
+    'Request failed with status code 429',
+    'ERR_BAD_REQUEST',
+    undefined,
+    undefined,
+    {
+      data: {
+        message: 'Too many verification emails requested',
+      },
+      status: 429,
+      statusText: 'Too Many Requests',
+      headers: {},
+      config: { headers: new AxiosHeaders() },
+    }
+  )
+
+  expect(AuthOperationError.from(empty429).message).toBe('Too many requests')
+  expect(getServerErrorMessage(AuthOperationError.from(empty429))).toBe(
+    'Too many requests'
+  )
+  expect(AuthOperationError.from(html429).message).toBe('Too many requests')
+  expect(AuthOperationError.from(issuanceLimit429).message).toBe(
+    'Too many login sessions were created recently. Please wait for the rolling window to pass, then try again.'
+  )
+  expect(AuthOperationError.from(emailRateLimit429).message).toBe(
+    'Too many verification emails requested'
+  )
+})
+
+it('does not retry HTTP 429 in production query client while still retrying 500 and network errors', async () => {
+  vi.stubEnv('DEV', false)
+  const client = createAppQueryClient()
+  const notify = vi.spyOn(toast, 'error').mockReturnValue('error')
+
+  let rateLimitedAttempts = 0
+  api.defaults.adapter = async (config) => {
+    rateLimitedAttempts++
+    throw new AxiosError(
+      'Request failed with status code 429',
+      'ERR_BAD_REQUEST',
+      config,
+      undefined,
+      {
+        data: '',
+        status: 429,
+        statusText: 'Too Many Requests',
+        headers: {},
+        config,
+      }
+    )
+  }
+
+  await expect(
+    client.fetchQuery({
+      queryKey: ['prod-429-no-retry'],
+      queryFn: () => api.get('/rate-limited'),
+      retryDelay: 0,
+    })
+  ).rejects.toThrow()
+  expect(rateLimitedAttempts).toBe(1)
+  expect(notify.mock.calls.map(([message]) => message)).toEqual([
+    'Too many requests',
+  ])
+
+  let serverErrorAttempts = 0
+  api.defaults.adapter = async (config) => {
+    serverErrorAttempts++
+    if (serverErrorAttempts === 1) {
+      throw new AxiosError(
+        'Request failed with status code 500',
+        'ERR_BAD_RESPONSE',
+        config,
+        undefined,
+        {
+          data: { message: 'Temporary error' },
+          status: 500,
+          statusText: 'Internal Server Error',
+          headers: {},
+          config,
+        }
+      )
+    }
+    return {
+      data: { success: true },
+      status: 200,
+      statusText: 'OK',
+      headers: {},
+      config,
+    }
+  }
+
+  await client.fetchQuery({
+    queryKey: ['prod-500-retries'],
+    queryFn: () => api.get('/transient-500'),
+    retryDelay: 0,
+  })
+  expect(serverErrorAttempts).toBe(2)
+
+  let networkErrorAttempts = 0
+  api.defaults.adapter = async (config) => {
+    networkErrorAttempts++
+    if (networkErrorAttempts === 1) {
+      throw new AxiosError('Network Error', 'ERR_NETWORK', config)
+    }
+    return {
+      data: { success: true },
+      status: 200,
+      statusText: 'OK',
+      headers: {},
+      config,
+    }
+  }
+
+  await client.fetchQuery({
+    queryKey: ['prod-network-retries'],
+    queryFn: () => api.get('/transient-network'),
+    retryDelay: 0,
+  })
+  expect(networkErrorAttempts).toBe(2)
+
   client.clear()
 })

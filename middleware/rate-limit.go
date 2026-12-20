@@ -205,6 +205,26 @@ func UserCriticalRateLimit(scope string) func(c *gin.Context) {
 	)
 }
 
+// AuthRefreshRateLimit limits browser session refresh requests per IP in an
+// independent bucket so shared-IP refresh traffic does not exhaust CriticalRateLimit.
+// Configurable via AUTH_REFRESH_RATE_LIMIT_ENABLE / AUTH_REFRESH_RATE_LIMIT / AUTH_REFRESH_RATE_LIMIT_DURATION.
+func AuthRefreshRateLimit() func(c *gin.Context) {
+	if !common.AuthRefreshRateLimitEnable {
+		return defNext
+	}
+	return rateLimitFactory(common.AuthRefreshRateLimitNum, common.AuthRefreshRateLimitDuration, "AR")
+}
+
+// TokenUsageRateLimit limits token usage queries per IP in an independent
+// bucket so statusline/SDK polling does not exhaust CriticalRateLimit.
+// Configurable via TOKEN_USAGE_RATE_LIMIT_ENABLE / TOKEN_USAGE_RATE_LIMIT / TOKEN_USAGE_RATE_LIMIT_DURATION.
+func TokenUsageRateLimit() func(c *gin.Context) {
+	if !common.TokenUsageRateLimitEnable {
+		return defNext
+	}
+	return rateLimitFactory(common.TokenUsageRateLimitNum, common.TokenUsageRateLimitDuration, "TU")
+}
+
 func DownloadRateLimit() func(c *gin.Context) {
 	return rateLimitFactory(common.DownloadRateLimitNum, common.DownloadRateLimitDuration, "DW")
 }

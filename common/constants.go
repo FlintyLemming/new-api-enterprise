@@ -235,6 +235,14 @@ var (
 	CriticalRateLimitNum            = 20
 	CriticalRateLimitDuration int64 = 20 * 60
 
+	AuthRefreshRateLimitEnable         = true
+	AuthRefreshRateLimitNum            = 300
+	AuthRefreshRateLimitDuration int64 = 10 * 60
+
+	TokenUsageRateLimitEnable         = true
+	TokenUsageRateLimitNum            = 300
+	TokenUsageRateLimitDuration int64 = 10 * 60
+
 	UploadRateLimitNum            = 10
 	UploadRateLimitDuration int64 = 60
 

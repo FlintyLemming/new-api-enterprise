@@ -1,6 +1,7 @@
 package router
 
 import (
+	"context"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -16,7 +17,9 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/service/authz"
+	"github.com/alicebob/miniredis/v2"
 	"github.com/gin-gonic/gin"
+	"github.com/go-redis/redis/v8"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -238,4 +241,124 @@ func TestAccessTokenVerificationScopesAreAllListed(t *testing.T) {
 		_, listed := service.AccessTokenVerificationScope(scope)
 		assert.True(t, listed, "verification scope %s has no access token rule", scope)
 	}
+}
+
+func TestApiRouterIsolatesAuthRefreshAndTokenUsageFromCriticalRateLimit(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	previousRedisEnabled, previousRedisClient := common.RedisEnabled, common.RDB
+	previousGlobalAPIEnable := common.GlobalApiRateLimitEnable
+	previousCriticalEnable, previousCriticalNum, previousCriticalDuration := common.CriticalRateLimitEnable, common.CriticalRateLimitNum, common.CriticalRateLimitDuration
+	previousAuthRefreshEnable, previousAuthRefreshNum, previousAuthRefreshDuration := common.AuthRefreshRateLimitEnable, common.AuthRefreshRateLimitNum, common.AuthRefreshRateLimitDuration
+	previousTokenUsageEnable, previousTokenUsageNum, previousTokenUsageDuration := common.TokenUsageRateLimitEnable, common.TokenUsageRateLimitNum, common.TokenUsageRateLimitDuration
+	previousSessionCookieSecure := common.SessionCookieSecure
+	previousTurnstileEnabled := common.TurnstileCheckEnabled
+	previousPasswordLoginEnabled := common.PasswordLoginEnabled
+
+	redisServer := miniredis.RunT(t)
+	redisClient := redis.NewClient(&redis.Options{Addr: redisServer.Addr()})
+	require.NoError(t, redisClient.Ping(context.Background()).Err())
+
+	t.Cleanup(func() {
+		_ = redisClient.Close()
+		common.RedisEnabled, common.RDB = previousRedisEnabled, previousRedisClient
+		common.GlobalApiRateLimitEnable = previousGlobalAPIEnable
+		common.CriticalRateLimitEnable, common.CriticalRateLimitNum, common.CriticalRateLimitDuration = previousCriticalEnable, previousCriticalNum, previousCriticalDuration
+		common.AuthRefreshRateLimitEnable, common.AuthRefreshRateLimitNum, common.AuthRefreshRateLimitDuration = previousAuthRefreshEnable, previousAuthRefreshNum, previousAuthRefreshDuration
+		common.TokenUsageRateLimitEnable, common.TokenUsageRateLimitNum, common.TokenUsageRateLimitDuration = previousTokenUsageEnable, previousTokenUsageNum, previousTokenUsageDuration
+		common.SessionCookieSecure = previousSessionCookieSecure
+		common.TurnstileCheckEnabled = previousTurnstileEnabled
+		common.PasswordLoginEnabled = previousPasswordLoginEnabled
+	})
+
+	common.RedisEnabled = true
+	common.RDB = redisClient
+	common.GlobalApiRateLimitEnable = false
+	common.CriticalRateLimitEnable, common.CriticalRateLimitNum, common.CriticalRateLimitDuration = true, 1, 120
+	common.AuthRefreshRateLimitEnable, common.AuthRefreshRateLimitNum, common.AuthRefreshRateLimitDuration = true, 2, 41
+	common.TokenUsageRateLimitEnable, common.TokenUsageRateLimitNum, common.TokenUsageRateLimitDuration = true, 2, 43
+	common.SessionCookieSecure = false
+	common.TurnstileCheckEnabled = false
+	common.PasswordLoginEnabled = true
+
+	engine := gin.New()
+	require.NoError(t, engine.SetTrustedProxies(nil))
+	SetApiRouter(engine)
+
+	const (
+		clientIP   = "192.0.2.90"
+		remoteAddr = clientIP + ":12345"
+		tuKey      = "rateLimit:v2:ip:TU:" + clientIP
+		arKey      = "rateLimit:v2:ip:AR:" + clientIP
+		ctKey      = "rateLimit:v2:ip:CT:" + clientIP
+	)
+
+	send := func(method, path, body, addr string, headers map[string]string) *httptest.ResponseRecorder {
+		recorder := httptest.NewRecorder()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.RemoteAddr = addr
+		for k, v := range headers {
+			req.Header.Set(k, v)
+		}
+		engine.ServeHTTP(recorder, req)
+		return recorder
+	}
+
+	// Exhaust GET /api/usage/token/ (TU bucket); TokenAuthReadOnly stays enforced.
+	for range 2 {
+		resp := send(http.MethodGet, "/api/usage/token/", "", remoteAddr, nil)
+		assert.Equal(t, http.StatusUnauthorized, resp.Code)
+	}
+	usageLimited := send(http.MethodGet, "/api/usage/token/", "", remoteAddr, nil)
+	assert.Equal(t, http.StatusTooManyRequests, usageLimited.Code)
+	assert.Equal(t, "43", usageLimited.Header().Get("Retry-After"))
+	assert.Empty(t, usageLimited.Body.String())
+
+	tuCount, err := redisServer.Get(tuKey)
+	require.NoError(t, err)
+	assert.Equal(t, "3", tuCount)
+	assert.False(t, redisServer.Exists(arKey))
+	assert.False(t, redisServer.Exists(ctKey))
+
+	// POST /api/user/auth/refresh uses independent AR bucket and keeps DisableCache.
+	for range 2 {
+		resp := send(http.MethodPost, "/api/user/auth/refresh", "", remoteAddr, nil)
+		assert.Equal(t, http.StatusUnauthorized, resp.Code)
+		assert.Contains(t, resp.Header().Get("Cache-Control"), "no-store")
+	}
+	refreshLimited := send(http.MethodPost, "/api/user/auth/refresh", "", remoteAddr, nil)
+	assert.Equal(t, http.StatusTooManyRequests, refreshLimited.Code)
+	assert.Equal(t, "41", refreshLimited.Header().Get("Retry-After"))
+	assert.Empty(t, refreshLimited.Body.String())
+
+	arCount, err := redisServer.Get(arKey)
+	require.NoError(t, err)
+	assert.Equal(t, "3", arCount)
+	assert.False(t, redisServer.Exists(ctKey))
+
+	// POST /api/user/login remains on CT bucket (brute-force protection intact).
+	loginAllowed := send(http.MethodPost, "/api/user/login", `{}`, remoteAddr, map[string]string{
+		"Content-Type": "application/json",
+	})
+	assert.Equal(t, http.StatusOK, loginAllowed.Code)
+	assert.Contains(t, loginAllowed.Header().Get("Cache-Control"), "no-store")
+
+	loginLimited := send(http.MethodPost, "/api/user/login", `{}`, remoteAddr, map[string]string{
+		"Content-Type": "application/json",
+	})
+	assert.Equal(t, http.StatusTooManyRequests, loginLimited.Code)
+	assert.Equal(t, "120", loginLimited.Header().Get("Retry-After"))
+	assert.Empty(t, loginLimited.Body.String())
+
+	ctCount, err := redisServer.Get(ctKey)
+	require.NoError(t, err)
+	assert.Equal(t, "2", ctCount)
+
+	// SessionCookieOriginGuard stays ahead of AuthRefreshRateLimit on /api/user/auth/refresh.
+	common.SessionCookieSecure = true
+	forbiddenResp := send(http.MethodPost, "/api/user/auth/refresh", "", "192.0.2.91:12345", map[string]string{
+		"Origin": "https://evil.example",
+	})
+	assert.Equal(t, http.StatusForbidden, forbiddenResp.Code)
+	assert.False(t, redisServer.Exists("rateLimit:v2:ip:AR:192.0.2.91"))
 }
