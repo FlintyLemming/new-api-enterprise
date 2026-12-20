@@ -20,6 +20,8 @@ import { createFileRoute, redirect } from '@tanstack/react-router'
 
 import { AuthenticatedLayout } from '@/components/layout'
 import { resolveAuthentication } from '@/lib/auth-session'
+import { handleServerError } from '@/lib/handle-server-error'
+import { getServerErrorStatus } from '@/lib/server-error-message'
 import { useAuthStore } from '@/stores/auth-store'
 
 export const Route = createFileRoute('/_authenticated')({
@@ -28,11 +30,17 @@ export const Route = createFileRoute('/_authenticated')({
     // present. That skip is an optimization for public pages and must not
     // decide a protected route, so resolve against the server before
     // redirecting. An in-memory session returns without a request.
-    await resolveAuthentication()
+    const outcome = await resolveAuthentication()
 
     const { auth } = useAuthStore.getState()
 
     if (!auth.user || !auth.accessToken) {
+      if (
+        outcome.kind === 'transient_error' &&
+        getServerErrorStatus(outcome.error) === 429
+      ) {
+        handleServerError(outcome.error)
+      }
       throw redirect({
         to: '/sign-in',
         search: { redirect: location.href },

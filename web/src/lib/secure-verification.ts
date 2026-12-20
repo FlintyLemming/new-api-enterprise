@@ -47,6 +47,7 @@ export class AuthOperationError extends Error {
             ? 'Please try again later.'
             : undefined) ||
           getServerMessage(error.response?.data) ||
+          (error.response?.status === 429 ? 'Too many requests' : undefined) ||
           error.message ||
           fallback,
         error.response?.data?.code,

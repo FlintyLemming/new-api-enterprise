@@ -17,17 +17,28 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { QueryClient } from '@tanstack/react-query'
-import { afterEach, describe, expect, test } from 'vitest'
+import { isRedirect } from '@tanstack/react-router'
+import { AxiosHeaders } from 'axios'
+import { toast } from 'sonner'
+import { afterEach, describe, expect, test, vi } from 'vitest'
+
+import { Route as AuthenticatedRoute } from '@/routes/_authenticated/route'
 
 import { useAuthStore, type AuthBundle } from '../stores/auth-store'
 import {
+  applyAuthBundle,
   applyAuthRotation,
   bootstrapAuthentication,
   clearAuthenticatedClientState,
+  clearAuthentication,
   createRefreshRunner,
   isAuthBundle,
+  parseRetryAfterMs,
+  refreshAuthentication,
+  resolveAuthentication,
   type AuthRefreshRuntime,
 } from './auth-session'
+import { getServerErrorStatus } from './server-error-message'
 
 const bundle: AuthBundle = {
   access_token: 'access-token',
@@ -51,7 +62,11 @@ const bundle: AuthBundle = {
 }
 
 afterEach(() => {
-  useAuthStore.getState().auth.reset('idle')
+  clearAuthentication(false, 'idle')
+  document.cookie =
+    'new_api_has_session=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/'
+  vi.useRealTimers()
+  vi.restoreAllMocks()
 })
 
 describe('authentication session coordination', () => {
@@ -322,5 +337,360 @@ describe('authentication session coordination', () => {
     expect(queryClient.getQueryData(['account', bundle.user.id])).toBe(
       undefined
     )
+  })
+
+  test('parses Retry-After headers from AxiosHeaders and plain objects for delta-seconds and HTTP-dates', () => {
+    const now = Date.parse('Sun, 20 Dec 2026 07:00:00 GMT')
+
+    expect(
+      parseRetryAfterMs(new AxiosHeaders({ 'Retry-After': '15' }), now)
+    ).toBe(15_000)
+    expect(parseRetryAfterMs({ 'Retry-After': '0' }, now)).toBe(0)
+    expect(parseRetryAfterMs({ 'retry-after': 600 }, now)).toBe(600_000)
+    expect(
+      parseRetryAfterMs({ 'Retry-After': 'Sun, 20 Dec 2026 07:00:12 GMT' }, now)
+    ).toBe(12_000)
+    expect(
+      parseRetryAfterMs({ 'Retry-After': 'Sun, 20 Dec 2026 06:59:50 GMT' }, now)
+    ).toBe(0)
+    expect(parseRetryAfterMs({ 'Retry-After': 'invalid' }, now)).toBeUndefined()
+    expect(parseRetryAfterMs({ 'Retry-After': '-5' }, now)).toBeUndefined()
+    expect(parseRetryAfterMs({ 'Retry-After': '0.5' }, now)).toBeUndefined()
+    expect(parseRetryAfterMs({}, now)).toBeUndefined()
+    expect(parseRetryAfterMs(undefined, now)).toBeUndefined()
+  })
+
+  test('stops a 4-call refresh cascade after HTTP 429, keeps bootstrapState idle, preserves session, and retries once cooldown expires', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-20T07:00:00.000Z'))
+    document.cookie = 'new_api_has_session=1; path=/'
+
+    const expiredBundle: AuthBundle = {
+      ...bundle,
+      access_expires_at: Math.floor(Date.now() / 1000) - 60,
+    }
+    const freshBundle: AuthBundle = {
+      ...bundle,
+      access_token: 'refreshed-access-token',
+      access_expires_at: Math.floor(Date.now() / 1000) + 600,
+    }
+    useAuthStore.getState().auth.setBundle(expiredBundle)
+
+    let responseStatus = 429
+    let responseHeaders = 'Retry-After: 15\r\n'
+    let responseBody = ''
+    const open = vi.spyOn(XMLHttpRequest.prototype, 'open')
+    vi.spyOn(
+      XMLHttpRequest.prototype,
+      'getAllResponseHeaders'
+    ).mockImplementation(() => responseHeaders)
+    vi.spyOn(XMLHttpRequest.prototype, 'send').mockImplementation(function (
+      this: XMLHttpRequest
+    ) {
+      Object.defineProperties(this, {
+        status: { value: responseStatus, configurable: true },
+        statusText: {
+          value: responseStatus === 200 ? 'OK' : 'Too Many Requests',
+          configurable: true,
+        },
+        responseText: { value: responseBody, configurable: true },
+        readyState: { value: 4, configurable: true },
+      })
+      this.onloadend?.(new ProgressEvent('loadend'))
+    })
+
+    const outcomes = [
+      await bootstrapAuthentication(),
+      await resolveAuthentication(),
+      await bootstrapAuthentication(),
+      await resolveAuthentication(),
+    ]
+
+    expect(open).toHaveBeenCalledTimes(1)
+    expect(open.mock.calls[0]?.[1]).toBe('/api/user/auth/refresh')
+    for (const outcome of outcomes) {
+      expect(outcome.kind).toBe('transient_error')
+      if (outcome.kind === 'transient_error') {
+        expect(getServerErrorStatus(outcome.error)).toBe(429)
+      }
+    }
+    expect(useAuthStore.getState().auth.bootstrapState).toBe('idle')
+    expect(useAuthStore.getState().auth.user).toEqual(expiredBundle.user)
+    expect(useAuthStore.getState().auth.session).toEqual(expiredBundle.session)
+
+    vi.advanceTimersByTime(14_999)
+    expect((await resolveAuthentication()).kind).toBe('transient_error')
+    expect(open).toHaveBeenCalledTimes(1)
+    expect(useAuthStore.getState().auth.bootstrapState).toBe('idle')
+
+    responseStatus = 200
+    responseHeaders = ''
+    responseBody = JSON.stringify({ success: true, data: freshBundle })
+    vi.advanceTimersByTime(1)
+
+    expect(await resolveAuthentication()).toEqual({
+      kind: 'authenticated',
+      bundle: freshBundle,
+    })
+    expect(open).toHaveBeenCalledTimes(2)
+  })
+
+  test.each([
+    {
+      label: 'minimum 1s clamp for Retry-After: 0',
+      header: 'Retry-After: 0\r\n',
+      expectedMs: 1_000,
+    },
+    {
+      label: 'default 10s when Retry-After is absent',
+      header: '',
+      expectedMs: 10_000,
+    },
+    {
+      label: 'maximum 30s clamp for Retry-After: 600',
+      header: 'Retry-After: 600\r\n',
+      expectedMs: 30_000,
+    },
+    {
+      label: 'HTTP-date Retry-After within bounds',
+      header: 'Retry-After: Sun, 20 Dec 2026 07:00:12 GMT\r\n',
+      expectedMs: 12_000,
+    },
+  ])('applies $label to refresh cooldown', async ({ header, expectedMs }) => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-20T07:00:00.000Z'))
+
+    const open = vi.spyOn(XMLHttpRequest.prototype, 'open')
+    vi.spyOn(XMLHttpRequest.prototype, 'getAllResponseHeaders').mockReturnValue(
+      header
+    )
+    vi.spyOn(XMLHttpRequest.prototype, 'send').mockImplementation(function (
+      this: XMLHttpRequest
+    ) {
+      Object.defineProperties(this, {
+        status: { value: 429, configurable: true },
+        statusText: { value: 'Too Many Requests', configurable: true },
+        responseText: { value: '', configurable: true },
+        readyState: { value: 4, configurable: true },
+      })
+      this.onloadend?.(new ProgressEvent('loadend'))
+    })
+
+    await refreshAuthentication()
+    expect(open).toHaveBeenCalledTimes(1)
+
+    vi.advanceTimersByTime(expectedMs - 1)
+    await refreshAuthentication()
+    expect(open).toHaveBeenCalledTimes(1)
+
+    vi.advanceTimersByTime(1)
+    await refreshAuthentication()
+    expect(open).toHaveBeenCalledTimes(2)
+  })
+
+  test('clears refresh rate-limit cooldown immediately on applyAuthBundle and clearAuthentication', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-20T07:00:00.000Z'))
+
+    const open = vi.spyOn(XMLHttpRequest.prototype, 'open')
+    vi.spyOn(XMLHttpRequest.prototype, 'getAllResponseHeaders').mockReturnValue(
+      'Retry-After: 30\r\n'
+    )
+    vi.spyOn(XMLHttpRequest.prototype, 'send').mockImplementation(function (
+      this: XMLHttpRequest
+    ) {
+      Object.defineProperties(this, {
+        status: { value: 429, configurable: true },
+        statusText: { value: 'Too Many Requests', configurable: true },
+        responseText: { value: '', configurable: true },
+        readyState: { value: 4, configurable: true },
+      })
+      this.onloadend?.(new ProgressEvent('loadend'))
+    })
+
+    await refreshAuthentication()
+    expect(open).toHaveBeenCalledTimes(1)
+
+    applyAuthBundle(bundle, false)
+    await refreshAuthentication()
+    expect(open).toHaveBeenCalledTimes(2)
+
+    clearAuthentication(false, 'idle')
+    await refreshAuthentication()
+    expect(open).toHaveBeenCalledTimes(3)
+  })
+
+  test('fails closed and shows a single Too many requests toast when _authenticated route encounters HTTP 429', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-20T07:00:00.000Z'))
+    document.cookie = 'new_api_has_session=1; path=/'
+
+    const open = vi.spyOn(XMLHttpRequest.prototype, 'open')
+    vi.spyOn(XMLHttpRequest.prototype, 'getAllResponseHeaders').mockReturnValue(
+      'Retry-After: 15\r\n'
+    )
+    vi.spyOn(XMLHttpRequest.prototype, 'send').mockImplementation(function (
+      this: XMLHttpRequest
+    ) {
+      Object.defineProperties(this, {
+        status: { value: 429, configurable: true },
+        statusText: { value: 'Too Many Requests', configurable: true },
+        responseText: { value: '', configurable: true },
+        readyState: { value: 4, configurable: true },
+      })
+      this.onloadend?.(new ProgressEvent('loadend'))
+    })
+    const notify = vi.spyOn(toast, 'error').mockReturnValue('rate-limit-toast')
+
+    await bootstrapAuthentication()
+
+    const beforeLoad = AuthenticatedRoute.options.beforeLoad
+    expect(beforeLoad).toBeDefined()
+
+    const runBeforeLoad = async () => {
+      try {
+        await beforeLoad?.({
+          location: { href: '/dashboard' },
+        } as Parameters<NonNullable<typeof beforeLoad>>[0])
+        return null
+      } catch (thrown: unknown) {
+        return thrown
+      }
+    }
+
+    const firstRedirect = await runBeforeLoad()
+    const secondRedirect = await runBeforeLoad()
+
+    expect(isRedirect(firstRedirect)).toBe(true)
+    expect(firstRedirect).toMatchObject({
+      options: {
+        to: '/sign-in',
+        search: { redirect: '/dashboard' },
+      },
+    })
+    expect(isRedirect(secondRedirect)).toBe(true)
+    expect(useAuthStore.getState().auth.user).toBeNull()
+    expect(useAuthStore.getState().auth.accessToken).toBeNull()
+    expect(open).toHaveBeenCalledTimes(1)
+    expect(notify.mock.calls.map(([message]) => message)).toEqual([
+      'Too many requests',
+    ])
+  })
+
+  test('does not arm refresh cooldown when a 429 response is superseded by a newer auth operation', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-20T07:00:00.000Z'))
+
+    const pendingFinishes: Array<() => void> = []
+    let callCount = 0
+    const open = vi.spyOn(XMLHttpRequest.prototype, 'open')
+    vi.spyOn(XMLHttpRequest.prototype, 'getAllResponseHeaders').mockReturnValue(
+      'Retry-After: 30\r\n'
+    )
+    vi.spyOn(XMLHttpRequest.prototype, 'send').mockImplementation(function (
+      this: XMLHttpRequest
+    ) {
+      callCount += 1
+      const finish = () => {
+        Object.defineProperties(this, {
+          status: { value: 429, configurable: true },
+          statusText: { value: 'Too Many Requests', configurable: true },
+          responseText: { value: '', configurable: true },
+          readyState: { value: 4, configurable: true },
+        })
+        this.onloadend?.(new ProgressEvent('loadend'))
+      }
+      if (callCount === 1) {
+        pendingFinishes.push(finish)
+        return
+      }
+      finish()
+    })
+
+    const firstRefresh = refreshAuthentication()
+    clearAuthentication(false, 'idle')
+    expect(pendingFinishes).toHaveLength(1)
+    pendingFinishes[0]?.()
+
+    const firstOutcome = await firstRefresh
+    expect(firstOutcome.kind).toBe('transient_error')
+    expect(open).toHaveBeenCalledTimes(1)
+
+    await refreshAuthentication()
+    expect(open).toHaveBeenCalledTimes(2)
+  })
+
+  test('skips navigator.locks during an active 429 refresh cooldown', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-20T07:00:00.000Z'))
+
+    const requestLock = vi.fn(
+      <T>(
+        _name: string,
+        _options: LockOptions,
+        callback: LockGrantedCallback<T>
+      ) => Promise.resolve(callback(null))
+    )
+    const originalLocks = Object.getOwnPropertyDescriptor(navigator, 'locks')
+    Object.defineProperty(navigator, 'locks', {
+      configurable: true,
+      value: { request: requestLock },
+    })
+
+    try {
+      vi.spyOn(
+        XMLHttpRequest.prototype,
+        'getAllResponseHeaders'
+      ).mockReturnValue('Retry-After: 15\r\n')
+      vi.spyOn(XMLHttpRequest.prototype, 'send').mockImplementation(function (
+        this: XMLHttpRequest
+      ) {
+        Object.defineProperties(this, {
+          status: { value: 429, configurable: true },
+          statusText: { value: 'Too Many Requests', configurable: true },
+          responseText: { value: '', configurable: true },
+          readyState: { value: 4, configurable: true },
+        })
+        this.onloadend?.(new ProgressEvent('loadend'))
+      })
+
+      await refreshAuthentication()
+      await refreshAuthentication()
+      expect(requestLock).toHaveBeenCalledTimes(1)
+    } finally {
+      if (originalLocks) {
+        Object.defineProperty(navigator, 'locks', originalLocks)
+      } else {
+        Reflect.deleteProperty(navigator, 'locks')
+      }
+    }
+  })
+
+  test('redirects without showing a toast when _authenticated route receives HTTP 401', async () => {
+    vi.spyOn(XMLHttpRequest.prototype, 'send').mockImplementation(function (
+      this: XMLHttpRequest
+    ) {
+      Object.defineProperties(this, {
+        status: { value: 401, configurable: true },
+        statusText: { value: 'Unauthorized', configurable: true },
+        responseText: { value: '', configurable: true },
+        readyState: { value: 4, configurable: true },
+      })
+      this.onloadend?.(new ProgressEvent('loadend'))
+    })
+    const notify = vi.spyOn(toast, 'error').mockReturnValue('unused-toast')
+
+    const beforeLoad = AuthenticatedRoute.options.beforeLoad
+    let thrown: unknown = null
+    try {
+      await beforeLoad?.({
+        location: { href: '/dashboard' },
+      } as Parameters<NonNullable<typeof beforeLoad>>[0])
+    } catch (error: unknown) {
+      thrown = error
+    }
+
+    expect(isRedirect(thrown)).toBe(true)
+    expect(notify).not.toHaveBeenCalled()
   })
 })
