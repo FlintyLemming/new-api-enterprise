@@ -57,9 +57,12 @@
 14. **embedding 响应补齐 `model` 字段**
    部分自托管 embedding 上游不返回顶层 `model`，网关原样透传后，老版 Dify（1.7.1 同期的 OpenAI-API-compatible 插件 < 0.0.50）添加模型时凭据校验报 `Credentials validation failed: invalid response`。现在 OpenAI 格式的 embedding 响应缺少 `model`（或为 null、空串）时，用实际请求上游的模型名补上；上游自己返回了的不改，补出来的值也不计入模型不一致告警。
 
+15. **拆分关键接口限流桶并修复前端 429 提示与刷新风暴**
+   `POST /api/user/auth/refresh` 与 `GET /api/usage/token/` 不再与登录/注册/2FA/Passkey 等认证敏感接口共用 20 次/20 分钟的 `CriticalRateLimit`（`CT`），分别迁至独立限流桶 `AuthRefreshRateLimit`（`AR`，默认 300 次/10 分钟，可由 `AUTH_REFRESH_RATE_LIMIT*` 配置）与 `TokenUsageRateLimit`（`TU`，默认 300 次/10 分钟，可由 `TOKEN_USAGE_RATE_LIMIT*` 配置），避免内网 NAT 共享出口 IP 下正常额度查询或静默续期把登录接口打成 429；所有登录/凭据/验证接口仍保留 `CriticalRateLimit`。前端同步修复空响应体/反代 HTML 429 暴露裸 Axios 文案的问题（映射为本地化 `Too many requests` 且保留结构化 429 文案），`auth/refresh` 按 `Retry-After` 退避冷却（1–30s，默认 10s）消除级联重试并保持 `_authenticated` 路由 fail-closed，TanStack Query 不再对 429 自动重试。
+
 ### 构建与发布
 
-15. **镜像发布到本仓库 GHCR**
+16. **镜像发布到本仓库 GHCR**
    `docker-build.yml`（tag 触发）与 `docker-image-branch.yml`（手动指定分支）改推 `ghcr.io/<owner>/<repo>`，使用内置 `GITHUB_TOKEN` 登录，不依赖 Docker Hub secrets；版本 tag 构建同时发布浮动镜像 `:internal-custom`。
 
 ## 分支模型
