@@ -4,7 +4,7 @@
 
 本分支（`internal-custom`）是**内部部署使用的长期定制分支**，上游的完整介绍、文档、部署指南请直接看[上游仓库](https://github.com/QuantumNous/new-api) 和 [官方文档](https://docs.newapi.ai/)。本 README 只介绍相对上游**改了什么、加了什么**。
 
-- 当前上游基线：`v1.0.0-rc.52`
+- 当前上游基线：`v1.0.0-rc.53`
 - 完整改动台账：`docs/internal/`（仅存在于本分支）
 
 ## 相对上游的主要改动
@@ -49,21 +49,24 @@
 ### 修复与改进
 
 12. **日志耗时毫秒精度**
-   消费日志记录 `other.duration_ms`（毫秒级），日志表格、详情、移动端卡片和 CSV 导出优先使用它，旧日志回退秒级 `use_time`。
+    消费日志记录 `other.duration_ms`（毫秒级），日志表格、详情、移动端卡片和 CSV 导出优先使用它，旧日志回退秒级 `use_time`；并包含 `fix/sync-task-log-timing` 扩展，使提交时即完成的同步任务同样记录耗时与首字时间（`other.duration_ms` / `other.frt`），异步任务仍不记时间。
 
 13. **流式「完成后客户端断开」不再误记 client_gone**
-   Anthropic 流没有 `[DONE]`，扫描器要等上游 EOF。客户端在收到 `message_stop` 后、上游 EOF 前断开时，原逻辑记为 `client_gone` / `context canceled`，已完整交付并计费的请求被当作流式错误。现在若响应已完成则按 `eof` 正常结束；终止事件之前的断开仍记 `client_gone`。
+    Anthropic 流没有 `[DONE]`，扫描器要等上游 EOF。客户端在收到 `message_stop` 后、上游 EOF 前断开时，原逻辑记为 `client_gone` / `context canceled`，已完整交付并计费的请求被当作流式错误。现在若响应已完成则按 `eof` 正常结束；终止事件之前的断开仍记 `client_gone`。
 
 14. **embedding 响应补齐 `model` 字段**
-   部分自托管 embedding 上游不返回顶层 `model`，网关原样透传后，老版 Dify（1.7.1 同期的 OpenAI-API-compatible 插件 < 0.0.50）添加模型时凭据校验报 `Credentials validation failed: invalid response`。现在 OpenAI 格式的 embedding 响应缺少 `model`（或为 null、空串）时，用实际请求上游的模型名补上；上游自己返回了的不改，补出来的值也不计入模型不一致告警。
+    部分自托管 embedding 上游不返回顶层 `model`，网关原样透传后，老版 Dify（1.7.1 同期的 OpenAI-API-compatible 插件 < 0.0.50）添加模型时凭据校验报 `Credentials validation failed: invalid response`。现在 OpenAI 格式的 embedding 响应缺少 `model`（或为 null、空串）时，用实际请求上游的模型名补上；上游自己返回了的不改，补出来的值也不计入模型不一致告警。
 
-15. **拆分关键接口限流桶并修复前端 429 提示与刷新风暴**
-   `POST /api/user/auth/refresh` 与 `GET /api/usage/token/` 不再与登录/注册/2FA/Passkey 等认证敏感接口共用 20 次/20 分钟的 `CriticalRateLimit`（`CT`），分别迁至独立限流桶 `AuthRefreshRateLimit`（`AR`，默认 300 次/10 分钟，可由 `AUTH_REFRESH_RATE_LIMIT*` 配置）与 `TokenUsageRateLimit`（`TU`，默认 300 次/10 分钟，可由 `TOKEN_USAGE_RATE_LIMIT*` 配置），避免内网 NAT 共享出口 IP 下正常额度查询或静默续期把登录接口打成 429；所有登录/凭据/验证接口仍保留 `CriticalRateLimit`。前端同步修复空响应体/反代 HTML 429 暴露裸 Axios 文案的问题（映射为本地化 `Too many requests` 且保留结构化 429 文案），`auth/refresh` 按 `Retry-After` 退避冷却（1–30s，默认 10s）消除级联重试并保持 `_authenticated` 路由 fail-closed，TanStack Query 不再对 429 自动重试。
+15. **同步任务日志补齐 Token 列（`fix/sync-task-log-tokens`）**
+    提交时即成功的任务将结算后的 `input_tokens` / `output_tokens` 用量事实写入消费日志 `prompt_tokens` / `completion_tokens`，使 TypeSafe `jev-*` 等同步任务日志的 Token 列正常显示而非 `-`。
+
+16. **拆分关键接口限流桶并修复前端 429 提示与刷新风暴**
+    `POST /api/user/auth/refresh` 与 `GET /api/usage/token/` 不再与登录/注册/2FA/Passkey 等认证敏感接口共用 20 次/20 分钟的 `CriticalRateLimit`（`CT`），分别迁至独立限流桶 `AuthRefreshRateLimit`（`AR`，默认 300 次/10 分钟，可由 `AUTH_REFRESH_RATE_LIMIT*` 配置）与 `TokenUsageRateLimit`（`TU`，默认 300 次/10 分钟，可由 `TOKEN_USAGE_RATE_LIMIT*` 配置），避免内网 NAT 共享出口 IP 下正常额度查询或静默续期把登录接口打成 429；所有登录/凭据/验证接口仍保留 `CriticalRateLimit`。前端同步修复空响应体/反代 HTML 429 暴露裸 Axios 文案的问题（映射为本地化 `Too many requests` 且保留结构化 429 文案），`auth/refresh` 按 `Retry-After` 退避冷却（1–30s，默认 10s）消除级联重试并保持 `_authenticated` 路由 fail-closed，TanStack Query 不再对 429 自动重试。
 
 ### 构建与发布
 
-16. **镜像发布到本仓库 GHCR**
-   `docker-build.yml`（tag 触发）与 `docker-image-branch.yml`（手动指定分支）改推 `ghcr.io/<owner>/<repo>`，使用内置 `GITHUB_TOKEN` 登录，不依赖 Docker Hub secrets；版本 tag 构建同时发布浮动镜像 `:internal-custom`。
+17. **镜像发布到本仓库 GHCR**
+    `docker-build.yml`（tag 触发）与 `docker-image-branch.yml`（手动指定分支）改推 `ghcr.io/<owner>/<repo>`，使用内置 `GITHUB_TOKEN` 登录，不依赖 Docker Hub secrets；版本 tag 构建同时发布浮动镜像 `:internal-custom`。
 
 ## 分支模型
 

@@ -9,6 +9,14 @@
 | 状态 | `upstream-pending` |
 | 上游 PR | 未提交 |
 
+## 2026-12-20 rc.53 核对
+
+继续保留（部分适配），上游 rc.53 仍无按用户的并发客户端 IP 数限制。
+
+- `router/plugin-router.go`：上游 `#8616`（`bc4b67acf`）新增只读插件 GET 路由 `jsplugin.RouteTypeRead`，已在 `productionPluginRouteHandlers` 的 `middleware.TokenAuth()` 之后补挂 `middleware.UserIpLimit()`，并在 `router/plugin_router_test.go` 新增 `TestProductionPluginRouterEnforcesUserIpLimitOnReadRoute`；复查 rc.53 无其他新增未覆盖 `TokenAuth()` 路由。
+- `middleware/user_ip_limit.go`：对齐上游 `#8512`（`5911c8cca`），在 Redis 错误分支先检查 `requestCanceledByClient(c, err)` 并返回 HTTP 499（`statusClientClosedRequest`），超时/其他 Redis 错误继续 fail-closed 返回 500；在 `middleware/user_ip_limit_test.go` 新增 `TestUserIpLimitMiddlewareCanceledRequestReturns499`。
+- `model/user_auth_cache.go` 未被上游改动（缓存 schema 仍为 v3）；`model/user.go`、`model/user_cache.go`、`controller/user.go`、`router/api-router.go`、`i18n/*` 自动合并通过。
+
 ## 2026-11-28 rc.52 核对
 
 继续保留，上游 rc.50–rc.52 仍无按用户的并发客户端 IP 数限制。

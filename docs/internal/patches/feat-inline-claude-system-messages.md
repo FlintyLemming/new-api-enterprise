@@ -9,6 +9,10 @@
 | 状态 | `internal-only` |
 | 上游 PR | 未提交 |
 
+## 2026-12-20 rc.53 核对
+
+继续保留，上游 rc.53 无对话内 `role: system` 消息内联为 `<system-reminder>` 的能力。`relay/claude_handler.go` 自动合并上游 `WaiveEmptyStreamFailure`（`InlineSystemMessages()` 保持在 `ConvertClaudeRequest` 之前）；`relaykit/dto/channel_settings.go` 及前端 `channels/{drawers/channel-mutate-drawer.tsx,lib/channel-form.ts,types.ts}` 与上游 `no_charge_empty_failure` 取并集；`relaykit` 独立构建与测试通过。
+
 ## 2026-11-28 rc.52 核对
 
 继续保留，上游 rc.50–rc.52 无对话内 `role: system` 消息内联为 `<system-reminder>` 的能力（`#8287` 仅在 DeepSeek Chat Completions 将 `developer` 映射为 `system`，方向与协议均不同）。`relay/claude_handler.go` 自动合并上游 `#8271` 新增的 `requestplugin.PassThrough` / `Outbound` / `Egress` 钩子，`InlineSystemMessages()` 保持在 `ConvertClaudeRequest` 之前；`relaykit/dto/channel_settings.go` 与上游 `RequestPlugins` 取并集；`relaykit` 独立构建与测试通过。

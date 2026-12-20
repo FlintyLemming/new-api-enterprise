@@ -4,7 +4,9 @@
 
 ## 当前基线
 
-2026-11-28 同步至 `v1.0.0-rc.52`（`04dfcbb71`），合并提交 `87801a81a`，详见下方 [rc.52 同步记录](#2026-11-28-同步上游-v100-rc52)。2026-12-01 合入 embedding 响应补 `model` 修复 `fix/embedding-response-model`（合并提交 `7c99f406c`，未同步上游），打 tag `v1.0.0-rc.52-internal.20261201` 构建镜像并上线 8850，见[部署台账 §26](patches/2026-08-15-langfuse-local-deployment.md#26-2026-12-01-embedding-响应补-model-修复上线)。2026-12-03 合入提交时即完成的任务记录用时与首字 `fix/sync-task-log-timing`（合并提交 `aa7a2bda9`，未同步上游），记为 `fix/log-duration-ms` 的扩展，见 [patch 详情](patches/fix-log-duration-ms.md#2026-12-03-扩展提交时即完成的任务记录用时与首字)；同日打 tag `v1.0.0-rc.52-internal.20261203` 构建镜像并上线 8850，见[部署台账 §27](patches/2026-08-15-langfuse-local-deployment.md#27-2026-12-03-同步任务日志用时与首字上线)。同日合入提交时即成功的任务把 `input_tokens` / `output_tokens` 写进日志 Token 列 `fix/sync-task-log-tokens`（合并提交 `b9da8f370`，未同步上游），打 tag `v1.0.0-rc.52-internal.20261203.2` 构建镜像并上线 8850，见[部署台账 §28](patches/2026-08-15-langfuse-local-deployment.md#28-2026-12-03-同步任务日志-token-列上线)。 2026-12-10 给高级自定义渠道 43 / 44 / 45 加原生 `/v1/responses` 路由（只改渠道配置，未换镜像），见[部署台账 §29](patches/2026-08-15-langfuse-local-deployment.md#29-2026-12-10-渠道-43--44--45-开启-v1responses)。2026-12-20 合入关键接口限流桶拆分与前端 429 修复 `fix/split-critical-rate-limit`（合并提交 `e9be81fa8`，未同步上游），打 tag `v1.0.0-rc.52-internal.20261220` 构建镜像并上线 8850，见[部署台账 §30](patches/2026-08-15-langfuse-local-deployment.md#30-2026-12-20-拆分关键接口限流桶与前端-429-修复上线)。
+2026-12-20 同步至 `v1.0.0-rc.53`（`014325359`），合并提交 `d95c1f719`，详见下方 [rc.53 同步记录](#2026-12-20-同步上游-v100-rc53)。合并前本地与 `enterprise/internal-custom` 一致（`1571f2e9f`），备份为 `backup/internal-custom-before-rc53-20261220`；本地 `main` 已快进至 `v1.0.0-rc.53`（`014325359`）。尚未推送至 `enterprise` 远端，也尚未构建镜像或部署到 8850（待确认后执行）。
+
+上一基线：2026-11-28 同步至 `v1.0.0-rc.52`（`04dfcbb71`），合并提交 `87801a81a`，详见下方 [rc.52 同步记录](#2026-11-28-同步上游-v100-rc52)。2026-12-01 合入 embedding 响应补 `model` 修复 `fix/embedding-response-model`（合并提交 `7c99f406c`，未同步上游），打 tag `v1.0.0-rc.52-internal.20261201` 构建镜像并上线 8850，见[部署台账 §26](patches/2026-08-15-langfuse-local-deployment.md#26-2026-12-01-embedding-响应补-model-修复上线)。2026-12-03 合入提交时即完成的任务记录用时与首字 `fix/sync-task-log-timing`（合并提交 `aa7a2bda9`，未同步上游），记为 `fix/log-duration-ms` 的扩展，见 [patch 详情](patches/fix-log-duration-ms.md#2026-12-03-扩展提交时即完成的任务记录用时与首字)；同日打 tag `v1.0.0-rc.52-internal.20261203` 构建镜像并上线 8850，见[部署台账 §27](patches/2026-08-15-langfuse-local-deployment.md#27-2026-12-03-同步任务日志用时与首字上线)。同日合入提交时即成功的任务把 `input_tokens` / `output_tokens` 写进日志 Token 列 `fix/sync-task-log-tokens`（合并提交 `b9da8f370`，未同步上游），打 tag `v1.0.0-rc.52-internal.20261203.2` 构建镜像并上线 8850，见[部署台账 §28](patches/2026-08-15-langfuse-local-deployment.md#28-2026-12-03-同步任务日志-token-列上线)。 2026-12-10 给高级自定义渠道 43 / 44 / 45 加原生 `/v1/responses` 路由（只改渠道配置，未换镜像），见[部署台账 §29](patches/2026-08-15-langfuse-local-deployment.md#29-2026-12-10-渠道-43--44--45-开启-v1responses)。2026-12-20 合入关键接口限流桶拆分与前端 429 修复 `fix/split-critical-rate-limit`（合并提交 `e9be81fa8`，未同步上游），打 tag `v1.0.0-rc.52-internal.20261220` 构建镜像并上线 8850，见[部署台账 §30](patches/2026-08-15-langfuse-local-deployment.md#30-2026-12-20-拆分关键接口限流桶与前端-429-修复上线)。
 
 上一基线：2026-11-09 同步至 `v1.0.0-rc.49`（`48a6c87f9`），合并提交 `c334b1f5e`，详见下方 [rc.49 同步记录](#2026-11-09-同步上游-v100-rc49)。合并前本地与 `enterprise/internal-custom` 一致（`f475dbbb8`），备份为 `backup/internal-custom-before-rc49-20261109`；本地 `main` 快进至该 tag。随后 `7bbbaf593` 让版本 tag 构建同时推 `:internal-custom` 镜像，不再使用同名 git tag 与 Release（见 rc.49 记录「浮动镜像 tag」）。同日打 tag `v1.0.0-rc.49-internal.20261109` 并部署到 8850，见[部署台账 §21](patches/2026-08-15-langfuse-local-deployment.md#21-2026-11-09-rc49-镜像构建与上线)；`deepseek-flash` / `llm-prime` 表达式随后加 `cc * 0` 维持缓存写入免费，见[部署台账 §22](patches/2026-08-15-langfuse-local-deployment.md#22-2026-11-09-deepseek-flash--llm-prime-表达式加-cc--0)。2026-11-12 合入渠道输出限速 `feature/channel-output-pacing`（合并提交 `5fe8ad1b7`），打 tag `v1.0.0-rc.49-internal.20261112` 并上线 8850，见[部署台账 §23](patches/2026-08-15-langfuse-local-deployment.md#23-2026-11-12-渠道输出限速上线)；同日新增 `slow` 分组和照渠道 44 复制的慢速渠道 45（50 tokens/s），见[部署台账 §24](patches/2026-08-15-langfuse-local-deployment.md#24-2026-11-12-慢速渠道-45-与-slow-分组)。2026-11-17 合入新用户默认订阅 `feat/new-user-default-subscription`（合并提交 `3ecec49fc`），打 tag `v1.0.0-rc.49-internal.20261117` 并上线 8850，见[部署台账 §25](patches/2026-08-15-langfuse-local-deployment.md#25-2026-11-17-新用户默认订阅上线)。
 
@@ -61,6 +63,81 @@
 | `feat/anthropic-messages-cache-usage` | Anthropic 客户端缓存用量口径 | `upstream-merged`：#7137 / #7170 默认扣除缓存并修正流式 usage；移除内部开关和转换实现 | 2026-09-09 | [详情](patches/feat-anthropic-messages-cache-usage.md) |
 | `fix/oai-to-claude-tool-call-stream` | 末帧工具参数与重复 start 修复 | `upstream-merged`：#7137 / #7170 的工具状态机覆盖原修复，保留 3 个行为回归测试 | 2026-09-09 | [详情](patches/fix-oai-to-claude-tool-call-stream.md) |
 | —（backport） | 异步任务退款时同步减少 `used_quota` | 上游已收编：同步 rc.30 时确认 `58d4e9bd3` 即合并 merge-base，语义一致无残留 | 2026-09-01 | [详情](patches/backport-6795-async-task-refund-used-quota.md) |
+
+## 2026-12-20 同步上游 v1.0.0-rc.53
+
+### 范围
+
+- 上游 `v1.0.0-rc.52`（`04dfcbb71`）→ `v1.0.0-rc.53`（`014325359`）：43 个提交、261 个文件（`+9965/-2165`）；双方都改过的文件 63 个，其中 16 个冲突（Go 与仓库根文件 5：`go.mod`、`go.sum`、`middleware/auth.go`、`relay/relay_task_test.go`、`relaykit/dto/channel_settings.go`；前端 11：`channels` 抽屉/表单/类型 3 个、`mobile-card.test.tsx` 与 7 个语言文件），其余 47 个自动合并并逐项完成语义核对。
+- 合并方式：基于 `internal-custom` @ `1571f2e9f` 建立备份分支 `backup/internal-custom-before-rc53-20261220`、快进本地 `main` 至 `v1.0.0-rc.53`，执行 `git merge --no-ff v1.0.0-rc.53`，合并提交 `d95c1f719`；同步完成 4 处合并后语义适配、在既有测试文件补充 5 个聚焦回归用例，并移除此前误入库的 3 个生成报告文件 `web/src/i18n/locales/_reports/{ja,ru,zh}.untranslated.json`。独立复核确认除这 3 个清理文件与新增 1 个测试文件改动外，其余全部内部补丁改动行计数与合并前逐文件一致。
+
+### 逐项核对
+
+| 内部改动 | 上游是否已有等价实现 | 冲突与适配 |
+| --- | --- | --- |
+| Langfuse 追踪（含 `cache_prompt_token_semantic`） | 无 | **部分适配**：`go.mod` / `go.sum` 采用上游 Go `1.26.12`、`brotli v1.2.7`、`klauspost/compress v1.20.2` 与 `golang.org/x/*` 升级并保留直接 OTel `v1.47.0` / `proto/otlp v1.11.0` / `protobuf v1.36.12` + `go mod tidy`；`controller/relay.go` 接入上游 `helper.StreamErrorData` 并移除其后提前 `return`（改为 `if/else`），保证流中错误/无输出豁免时 `langfuse.Finish` 必执行、不泄漏 capture 预算（补回归断言于 `controller/relay_langfuse_test.go`）；`channel_settings.go` 及前端渠道配置与 `no_charge_empty_failure` 取并集 |
+| 剥离 Claude 计费头（`strip_anthropic_billing_header`） | 无 | `to_oai_chat_req.go` 无上游变动；`relaykit/dto/channel_settings.go` 及前端渠道抽屉/表单/类型与 `no_charge_empty_failure` 取并集 |
+| Exchange Key | 无 | **部分适配**：`middleware/auth.go` 保留 `setupExchangeKey`，将 `TokenAuth()` 401（`MsgTokenInvalid`）与 `setupExchangeKey` 403（`MsgAuthUserBanned`）回调切换为上游 `abortTokenAuthMessage`（兼容 `#8434` 早期原生错误格式）并加 `if !c.IsAborted() { c.Next() }`，500 DB 错误保留 `abortWithOpenAiMessage`（补测试 `TestExchangeKeyAuthEarlyNativeErrorUsesPluginEnvelope`）；`controller/log.go` 的 `GetLogByKey` exchange-key 错误分支改为 `common.ApiError(c, err)` 脱敏（补测试 `TestGetLogByKeyRedactsNetworkErrorForExchangeKey`）；`controller/billing.go` 自动合并保留 `ContextKeyExchangeKey` 与 `common.PublicError` |
+| 每用户并发 IP 限制 | 无 | **部分适配**：`router/plugin-router.go` 在上游 `#8616` 新增的 `jsplugin.RouteTypeRead` 路由链 `TokenAuth()` 后补挂 `middleware.UserIpLimit()`（补测试 `TestProductionPluginRouterEnforcesUserIpLimitOnReadRoute`）；`middleware/user_ip_limit.go` 的 Redis 错误分支对齐 `#8512`，新增 `requestCanceledByClient` 返回 HTTP 499（补测试 `TestUserIpLimitMiddlewareCanceledRequestReturns499`）；`model/user_auth_cache.go` 未变（缓存 schema 仍为 v3） |
+| 日志毫秒耗时（`fix/log-duration-ms`，含 `fix/sync-task-log-timing`） | 无（上游仍用整秒，任务仍传 0） | `relay/relay_task_test.go` 取 import 并集（`"testing/iotest"` + `"time"`）并保留双方断言；`mobile-card.test.tsx` 保留文末双方测试用例；`relay_task.go`、`service/relay_error.go`、`service/task_billing.go` 及前端 `usage-logs/*` 自动合并无冲突；同步在 `README.md` 补齐 `fix/sync-task-log-timing` 说明 |
+| 订阅重置卡 | 无 | `model/{main,subscription}.go`、`model/task_cas_test.go`、`pkg/jsplugin/host.go`、`pluginkit/host.go` 自动合并，`/reset-cards` / `reset-cards` 保留命名空间完整保留 |
+| 用量统计缓存口径 | 无 | 后端 `service/text_quota.go`、`general_setting.go` 无上游变动；前端 `details-dialog.tsx` / `types.ts` 自动合并 |
+| GHCR 镜像发布 + `:internal-custom` | 不适用（内部仓库发布） | 上游未改动 `.github/workflows/docker-*.yml` |
+| 对话内 system 消息内联 | 无 | `relay/claude_handler.go` 自动合并（`InlineSystemMessages()` 在 `ConvertClaudeRequest` 前，`WaiveEmptyStreamFailure` 在 `DoResponse` 后）；`channel_settings.go` 及前端渠道配置与 `no_charge_empty_failure` 取并集 |
+| 流式完成后客户端断开 | 部分（上游 `sr.Done()` 仍仅用于 Dify 与 Responses，Claude `message_stop` 仍只调 `MarkCompleted()`） | `relay/helper/stream_scanner.go` 自动合并 `MarkNoEvent` 与 `WithFirstResponsePredicate`；确认 0 事件流（`ResponseOutcome() == ""`）与 Claude/Bedrock 错误流（`HasErrors() == true` / `MarkFailed`）均不会误触发本地 `eof` 兜底分支 |
+| 计费表达式 `is_workday(tz)` | 无 | `controller/misc.go`、`router/api-router.go`、`model/system_task.go` 自动合并；`pkg/cnholiday`、`pkg/billingexpr`、`service/holiday_calendar.go` 无上游变动 |
+| 渠道输出限速（`feature/channel-output-pacing`） | 无 | `channel_settings.go` 及前端渠道抽屉/表单/类型与 `no_charge_empty_failure` 取并集；确认 `OutputPacer.Size()`/`Written()` 与 `CaptureWriter.Unwrap()` 配合 `MarkNoEvent`/`WroteAfterNoEvent`/`WaiveEmptyStreamFailure`/`StreamErrorData` 及 `controller/relay.go` defer LIFO 顺序无冲突 |
+| 新用户默认订阅 | 无 | 确认 rc.53 无绕过 `User.Insert`/`InsertWithTx` 的新建号路径；`model/{user,subscription}.go`、`controller/user.go`、`router/api-router.go`、`common/log_text.zh-CN.json` 自动合并 |
+| embedding 响应补 `model`（`fix/embedding-response-model`） | 无 | 上游在 `relay/channel/openai/relay-openai.go` 仅于 `OaiStreamHandler` 增加 `WithFirstResponsePredicate`，`OpenaiHandler` 的 `case types.RelayFormatEmbedding:` 未受影响，自动合并 |
+| 同步任务日志补齐 Token 列（`fix/sync-task-log-tokens`） | 无 | 上游仅改 `service/task_billing.go` 的 `taskAdjustFunding`（切到 `SettleUserSubscriptionDelta`），`LogTaskConsumption` 未受影响；同步在 `README.md` 补齐缺失条目 |
+| 拆分关键接口限流桶与前端 429 修复（`fix/split-critical-rate-limit`） | 无 | `AuthRefreshRateLimit` / `TokenUsageRateLimit` 复用 `rateLimitFactory`，自动继承 `#8512` 的客户端取消 499 行为；`router/api-router.go`、`middleware/rate-limit.go` 与 `middleware/rate_limit_test.go` 自动合并；前端 `web/src/lib/api.ts` 上游仅给 `getUserModels` 新增 `group?` 参数，无冲突 |
+| 已归档三项 & 未编目清理 | — | 归档结论不变，`oai_chat/to_claude_messages_resp_test.go` 3 个回归测试继续通过；`.gitignore` 保留 `.worktrees/`；**遵循上游移除**误提交的 `web/src/i18n/locales/_reports/{ja,ru,zh}.untranslated.json`；七语前端语言文件按精确键并集合并（0 键冲突，保留上游 `#8571` `ru`/`vi` `Timing`、`#8498` `zh`/`zh-TW`/`ja` `Image`、`#8623` `zh` `Reset prices` 修订） |
+
+### 部署注意
+
+1. **数据库与自动迁移**：GORM 组与驱动版本不变，无新增表或列迁移。上游 `fc1800b39` 在 `model/main.go` 与 `model/database_error.go` 为四类数据库方言封装连接并注册 GORM 行级错误脱敏回调；`#8529`（`0d0d396f4`）将未完成任务查询改为 `status` 索引范围查询；`#8523`（`1c0b4d647`）新增 `SettleUserSubscriptionDelta`（`lockForUpdate` 事务内对超额结算封顶）；`db1ea6e96` 将个人用量统计 `SumUserUsedQuota` 严格按认证用户 ID 过滤；`#8537`（`464c58998`）改为同步更新用户额度 Redis 缓存并引入低余额提醒闩锁（`model/quota_reminder.go`）。已完成六引擎新建、原地升级与二次重启幂等矩阵验证（见下方「数据库矩阵」）；正式上线 8850 前仍须照例对生产 PostgreSQL 先做逻辑备份。
+2. **认证安全与错误脱敏（OWASP ASVS 5.0.0）**：上游 `1e7d0932f`（参考 ASVS 5.0.0 2.4.1、6.3.8、6.5.1）加固账号邮件发送流开关、防邮箱枚举与 Turnstile 单次挑战刷新；`e9f1bef02` 将 Stripe 订单号绑定服务端创建的 Checkout Session；`fc1800b39` / `2802c7a9e` 统一脱敏 API 响应与落库诊断字段中的网络与数据库详情。本分支同步完成 `middleware/auth.go`（`abortTokenAuthMessage`）、`controller/log.go`（`common.ApiError`）与 `router/plugin-router.go`（`RouteTypeRead` 补挂 `UserIpLimit`）的适配，并补齐回归测试。
+3. **流式计费、无输出退款与输出限速兼容性**：上游 `d05ada256` 新增渠道快捷选项「无输出失败不扣费」（`no_charge_empty_failure`，默认关闭）与无输出失败日志分类；`#8550`（`080997bf2`、`f895c2e77`）让 Claude/Bedrock 流式按实际送达客户端的输出决定重试与计费，已有输出后直接把上游错误写入当前流。`controller/relay.go` finalizer 已修正为不跳过 `langfuse.Finish`，并完成 `OutputPacer` 与 `stream_scanner` 的全链路交互核对，无竞争或顺序错乱。
+4. **构建工具、依赖与其他上游变化**：根模块 `go.mod` 升至 Go `1.26.12`、`pluginkit/go.mod` 升至 Go `1.26.0`（本机验证工具链 `go1.27.2`），含 `brotli v1.2.7`（CVE-2026-111497）、`klauspost/compress v1.20.2` 与 `golang.org/x/*` 升级；前端 `oxlint` 随上游 `#8224` 升至 `1.93.0`；插件新增只读 GET 路由（`#8616`）、批量任务缺失 ID/原生错误格式（`#8434`）及并发环境变量 `PLUGIN_CONCURRENCY` / `PLUGIN_MAX_PARKED` / `PLUGIN_IDLE_POOL_SIZE`；自定义页脚 HTML 改走 `HtmlContent` 消毒渲染（`#8558`）；OpenAI Chat↔Responses 支持 `custom` 工具（`#8520`）；支持 `gpt-6.3-astra`（`#8613`）、游乐场 `/pg/` 路径归一化（`#8534`）、火山方舟模型获取（`#8306`）与 AstrLink 令牌一键导入。
+
+### 验证
+
+| 命令（仓库根目录，另有注明除外；工具链 `go1.27.2`、`bun 1.3.14`） | 结果 |
+| --- | --- |
+| `go build ./... && go vet ./...` | 通过（0 error） |
+| `go test -count=1 ./...` | 通过（55 个有测试的包全部通过、37 个无测试包，0 失败，1m12s；未配置外部 MySQL/PostgreSQL DSN，数据库集成测试由下方矩阵覆盖） |
+| `cd relaykit && GOWORK=off go build ./... && GOWORK=off go vet ./... && GOWORK=off go test -count=1 ./...` | 通过（11 个测试包） |
+| `cd tokenkit && GOWORK=off go build ./... && GOWORK=off go vet ./... && GOWORK=off go test -count=1 ./...` | 通过（1 个测试包，0.414s） |
+| `cd pluginkit && GOWORK=off go build ./... && GOWORK=off go vet ./... && GOWORK=off go test -count=1 ./...` | 通过（1 个测试包，4.750s） |
+| `go test -race -count=1 ./service/langfuse/...` | 通过（93.442s） |
+| `go list -deps ./service/langfuse` 白名单检查 | 通过（0 越界依赖） |
+| `gofmt -l <全部修改的 .go 文件>` | 通过（0 未格式化文件） |
+| `cd web && bun install --frozen-lockfile` | 通过（1291 installs / 1366 packages，lockfile 不变） |
+| `cd web && bunx tsgo -b`（本机 Bun 1.3.14 无 `bun check`） | 通过（0 error） |
+| `cd web && bun run test` | 通过（259 个文件、3130 个用例，88.66s） |
+| `cd web && bun run build` | 通过（Rsbuild v2.2.0，7.33s；产物 68127.9 kB / 68.1 MB，gzip 20942.9 kB / 20.9 MB） |
+| `cd web && bun run i18n:sync` | 通过（七种语言均 8021 键、`missingCount=0`、`extrasCount=0`；生成后已清理 `_reports/`） |
+| `cd web && ./node_modules/.bin/oxlint -c .oxlintrc.json <4 个改动前端文件>` | 3 个改动渠道文件 0 warning、0 error；`mobile-card.test.tsx:66` 有 1 个上游固有 error（`react(incompatible-library)` `useReactTable`，纯 `v1.0.0-rc.53` 随 `#8224` 升级 `oxlint 1.93.0` 后即存在）；全量 `bun run lint` 67 warning、302 error（上游基线） |
+
+### 数据库矩阵
+
+只使用本机新建临时隔离容器 `newapi-rc53-rehearsal-{mysql8,mysql57,pg17,pg15,pg96}`（`--tmpfs` 存储、仅绑定 `127.0.0.1` 随机端口）与 `/tmp/new-api-rc53-rehearsal/` 内的 SQLite 文件及两个 detached worktree（`wt-old` @ `1571f2e9f`、`wt-new` @ `d95c1f719`），未连接或触碰任何生产库或线上容器。`fresh ×2` 用合并版连续启动两次（`InitDB` → `authz.Init` → `CheckSetup` → `MigrateRetiredFrontendOptions` → `MigrateSensitiveWords` → `InitOptionMap` → `langfuseconfig.Reconcile` → `InitLogDB`）；`upgrade ×2` 先用 `1571f2e9f` 建库并写入代表性数据（含非 ASCII 用户名与 `concurrent_ip_limit` 3/-1、令牌、订阅套餐/用户订阅/2 张重置卡、含全部 5 个本地字段的 Anthropic 渠道设置 JSON、任务插件渠道与 `abilities`、`system_tasks`、全部 7 种状态的 `tasks`、本地二开选项与 5 个旧敏感词键、独立日志库 `duration_ms` 与 `admin_info.stats_normalization` 日志），再用 `d95c1f719` 连续升级两次；`legacy` 在三版 PG 上将 `idx_users_aff_code` 唯一索引替换为同名 UNIQUE 约束以模拟 pgloader 遗留；另编译真实 `new-api` 二进制（含 `web/dist`）在全部六引擎的全新库与升级库上各启动两次（共 24 次，`UPDATE_TASK=false`）验证 `GET /api/status` 返回 HTTP 200（`success: true`）且无 `[FATAL]` / `[ERR]` 日志。
+
+| 引擎 | 实测版本 | fresh ×2 | `1571f2e9f` 升级 ×2 | legacy | 真实服务 `/api/status` ×2 |
+| --- | --- | --- | --- | --- | --- |
+| SQLite | 3.50.4（Go driver 实测） | 通过 | 通过 | — | 通过 |
+| MySQL | 8.4.5 | 通过 | 通过 | — | 通过 |
+| MySQL | 5.7.44 | 通过 | 通过 | — | 通过 |
+| PostgreSQL | 17.9 | 通过 | 通过 | 通过 | 通过 |
+| PostgreSQL | 15.17（匹配生产 `postgres:15`） | 通过 | 通过 | 通过 | 通过 |
+| PostgreSQL | 9.6.24 | 通过 | 通过 | 通过 | 通过 |
+
+每格检查：全部六引擎 run 1 与 run 2 完整 schema 元数据字节级一致，零丢失表/列/索引/约束（SQLite 39 表/482 列/159 索引；MySQL 8.4.5 与 5.7.44 主库 38 表/463 列/184 索引/67 约束、日志库 2 表/40 列/24 索引/3 约束；PG 17.9/15.17/9.6.24 主库 38 表/463 列/184 索引/42 约束、日志库 2 表/40 列/24 索引/2 约束）；全部本地数据、选项、`idx_system_tasks_type_id`、`MigrateSensitiveWords` 与独立日志库记录完好保留；PG 三版 `legacy` 均删除旧 UNIQUE 约束并重建唯一索引；`users.username`、`users.aff_code`、`tokens.key` 重复插入仍被拒；全部 rc.53 数据库新路径在六引擎均实测通过（`openDatabase` / `model/database_error.go` 在 `DB`/`LOG_DB` 的 `Exec`/`Scan` 错误脱敏且保留 `gorm.ErrRecordNotFound`；`unfinishedTasks` 索引范围查询返回精确 5 个未完成任务与 3 个超时任务；`SettleUserSubscriptionDelta` 正常扣减/超额封顶/退款/零下限；`SumUserUsedQuota` 按用户 ID 严格隔离与组合过滤；`PluginReadChannels`/`PluginReadSnapshot` 与 `GetSettledUserQuota`）。`TestMigrationSchemaStability` 在三组真实 DSN 组合（sqlite + MySQL 8.4.5 / PG 17.9 0.587s、sqlite + MySQL 5.7.44 / PG 15.17 0.456s、sqlite + MySQL 8.4.5 / PG 9.6.24 0.479s）全部通过且 0 跳过。MySQL 5.7.8 最小补丁版本仍未单独验证（同前四次记录，覆盖 5.7.44）。全部临时容器、worktree 与目录均已清理。
+
+### 遗留与待确认
+
+- 沿用 rc.52 既有遗留：Langfuse 不追踪 Responses WebSocket；`controller.Relay` panic 不退预扣；`TokenOrTaskArtifactAccessAuth` Bearer 回退未接 IP 限制；`controller/option.go` 两条中文提示；Claude 流尚未接入 `sr.Done()`；`feature/channel-output-pacing`、`fix/sync-task-log-tokens`、`fix/split-critical-rate-limit` 尚未建独立 `patches/` 详情文档。
+- 本次同步尚未推送 `internal-custom` / `main` 至 `enterprise` 远端，也尚未打 tag 构建镜像或上线 8850，待确认后执行。
 
 ## 2026-11-28 同步上游 v1.0.0-rc.52
 

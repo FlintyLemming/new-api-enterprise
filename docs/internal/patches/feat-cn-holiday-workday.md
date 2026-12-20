@@ -9,6 +9,10 @@
 | 状态 | `internal-only`（未提交） |
 | 上游 PR | 未提交 |
 
+## 2026-12-20 rc.53 核对
+
+继续保留，上游 rc.53 无中国大陆节假日/工作日计价函数。`pkg/cnholiday`、`pkg/billingexpr`、`service/holiday_calendar.go` 与前端定价/可视化编辑器无上游变动；`controller/misc.go`、`router/api-router.go`、`model/system_task.go` 自动合并，相关测试通过。
+
 ## 2026-11-28 rc.52 核对
 
 继续保留，上游 rc.50–rc.52 无中国大陆节假日/工作日计价函数。

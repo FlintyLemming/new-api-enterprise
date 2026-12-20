@@ -9,6 +9,14 @@
 | 状态 | `internal-only` |
 | 上游 PR | 未提交 |
 
+## 2026-12-20 rc.53 核对
+
+继续保留（部分适配），上游 rc.53 仍无共享 SECRET 派生的 HMAC relay 凭据。
+
+- `middleware/auth.go`：保留 `setupExchangeKey`，按上游 `#8434`（`f45ab1c2d`）将 `TokenAuth()` 401（`MsgTokenInvalid`）回退与 `setupExchangeKey` 403（`MsgAuthUserBanned`）回调切换为 `abortTokenAuthMessage`，并在 `setupExchangeKey` 返回 `true` 后加 `if !c.IsAborted() { c.Next() }`；500 DB 错误保持 `abortWithOpenAiMessage`。在 `middleware/exchange_key_auth_test.go` 新增 `TestExchangeKeyAuthEarlyNativeErrorUsesPluginEnvelope` 覆盖 401/403 早期原生错误插件响应。
+- `controller/log.go`：按上游 `fc1800b39` 错误脱敏约定，将 `GetLogByKey` 的 exchange-key 错误返回从裸 `err.Error()` 改为 `common.ApiError(c, err)`（`model.GetLogsByUserIDAndTokenName` 已走 `formatUserLogs` 自动继承 `formatForViewer`）；在 `controller/billing_exchange_key_test.go` 新增 `TestGetLogByKeyRedactsNetworkErrorForExchangeKey`。
+- `controller/billing.go`、`service/billing_session.go`、`service/quota.go`、`model/{log,user}.go` 自动合并通过。
+
 ## 2026-11-28 rc.52 核对
 
 继续保留，上游 rc.50–rc.52 仍无共享 SECRET 派生的 HMAC relay 凭据（`#8271` 里的 HMAC 仅用于插件加密工具）。

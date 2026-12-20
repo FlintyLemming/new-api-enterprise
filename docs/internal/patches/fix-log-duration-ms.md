@@ -10,6 +10,14 @@
 | 上游 PR | 未提交 |
 | 扩展 | 2026-12-03 `fix/sync-task-log-timing`：提交时即完成的任务记录用时与首字，合并提交 `aa7a2bda9`，见下节 |
 
+## 2026-12-20 rc.53 核对
+
+继续保留（含 2026-12-03 `fix/sync-task-log-timing` 扩展）：上游 rc.53 日志仍用整秒、任务提交仍记 0。
+
+- `relay/relay_task_test.go`：取 import 并集（`"testing/iotest"` + `"time"`），在 `TestRelayTaskSubmitAcceptsAnySuccessfulUpstreamStatus` 同时保留上游 `assert.Nil(t, taskErr.Upstream)` 与本地 `info.StartTime` / `HasSendResponse()` 断言。
+- `web/src/features/usage-logs/components/__tests__/mobile-card.test.tsx`：保留文末双方测试用例（本地毫秒耗时/吞吐 `it.each` 与上游 `labels a no-output upstream failure apart from other errors`）。
+- `relay/relay_task.go`、`service/relay_error.go`、`service/task_billing.go`、`controller/channel-test.go`、`model/log.go` 及前端 `usage-logs/*` 自动合并无冲突；七语 locale 保留上游 `#8571` 对 `ru`/`vi` `Timing` 的修订；`README.md` 同步补齐 `fix/sync-task-log-timing` 说明。
+
 ## 2026-12-03 扩展：提交时即完成的任务记录用时与首字
 
 分支 `fix/sync-task-log-timing` 从 `internal-custom` @ `68162d3d4` 切出（依赖本 patch 的 `UseTimeMillis`，`main` 上没有，所以没有按惯例从 `main` 切），功能提交 `b440e4ed7`，以 `--no-ff` 合入，合并提交 `aa7a2bda9`。

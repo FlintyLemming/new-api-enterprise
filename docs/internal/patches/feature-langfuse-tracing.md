@@ -9,6 +9,14 @@
 | 状态 | `upstream-pending` |
 | 上游 PR | 未提交 |
 
+## 2026-12-20 rc.53 核对
+
+继续保留（部分适配），上游 rc.53 仍无内置 OTLP/Langfuse 导出。
+
+- `go.mod` / `go.sum`：采用上游 Go `1.26.12`、`brotli v1.2.7`、`klauspost/compress v1.20.2` 与 `golang.org/x/*` 依赖升级，保留直接 OTel 组（`v1.47.0` / `proto/otlp v1.11.0` / `protobuf v1.36.12`）并执行 `go mod tidy`；`go test -race -count=1 ./service/langfuse/...`（93.442s）与依赖白名单检查全部通过。
+- `controller/relay.go`：合并上游 `#8550` 抽出的 `helper.StreamErrorData`（移除旧 `writeRelayStreamError`），并将 finalizer 中 `helper.StreamErrorData` 后的提前 `return` 改为 `if/else` 结构，确保流中错误或无输出失败豁免时 `langfuse.Finish` 仍必执行、不泄漏 capture 预算；同步在 `controller/relay_langfuse_test.go` 的 `TestRelayFinalizerOrdersBillingResponseAndTelemetry` 中补齐「`StreamErrorData` 在 `langfuse.Finish` 之前且 finalizer 内无早于 `langfuse.Finish` 的 `return`」AST 断言。
+- `relaykit/dto/channel_settings.go` 及前端 `channels/{drawers/channel-mutate-drawer.tsx,lib/channel-form.ts,types.ts}` 与上游 `no_charge_empty_failure` 取并集；`service/tiered_settle.go`、`service/text_quota.go` 无上游变动，`cache_prompt_token_semantic` 逻辑不变。
+
 ## 2026-11-28 rc.52 核对
 
 继续保留，上游 rc.50–rc.52 仍无内置 OTLP/Langfuse 导出。

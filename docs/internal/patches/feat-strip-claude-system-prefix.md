@@ -9,6 +9,10 @@
 | 状态 | `internal-only` |
 | 上游 PR | 未提交 |
 
+## 2026-12-20 rc.53 核对
+
+继续保留，上游 rc.53 仍无等价 `x-anthropic-billing-header` 剥离开关。`relaykit/relayconvert/internal/claude_messages/to_oai_chat_req.go` 无上游变动；`relaykit/dto/channel_settings.go` 及前端 `channels/{drawers/channel-mutate-drawer.tsx,lib/channel-form.ts,types.ts}` 与上游 `no_charge_empty_failure` 取并集；`relaykit` 独立构建与测试通过。
+
 ## 2026-11-28 rc.52 核对
 
 继续保留，上游 rc.50–rc.52 仍无等价 `x-anthropic-billing-header` 剥离开关；`#8271` 新增的 6 个内置请求插件（`auto-reasoning`、`content-moderation`、`image-compress`、`param-override`、`request-filter`、`request-redact`）均不包含该转换。`relaykit/relayconvert/internal/claude_messages/to_oai_chat_req.go` 与 `convmeta/options.go` 无上游变动；`relaykit/dto/channel_settings.go` 与上游 `RequestPlugins` 取并集；前端渠道抽屉自动合并。`relaykit` 独立构建与测试通过。

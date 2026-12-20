@@ -11,6 +11,10 @@
 
 设计与实施计划：[设计](../../superpowers/specs/2026-11-17-new-user-default-subscription-design.md)、[计划](../../superpowers/plans/2026-11-17-new-user-default-subscription.md)。
 
+## 2026-12-20 rc.53 核对
+
+继续保留，上游 rc.53 无新用户默认订阅赠送功能。复查上游 `1e7d0932f`、`464c58998` 与 `1c0b4d647`，无新增绕过 `User.Insert` / `InsertWithTx` 的建号路径；`model/{user,subscription}.go`、`controller/user.go`、`router/api-router.go`、`common/log_text.zh-CN.json` 及七语 locale 自动/脚本合并通过。
+
 ## 2026-11-28 rc.52 核对
 
 继续保留，上游 rc.50–rc.52 无新用户默认订阅赠送功能。`model/user.go` 上游 `00056f5db` 仅修改登录/重置密码的邮箱精确查找，未改动 `Insert` / `InsertWithTx`，亦无新增绕过建号入口的路径；`controller/subscription.go` 与前端订阅管理页无上游变动；`common/log_text.zh-CN.json` 与七语 locale 完成三方合并，相关测试通过。

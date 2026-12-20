@@ -9,6 +9,10 @@
 | 状态 | `upstream-pending` |
 | 上游 PR | 未提交 |
 
+## 2026-12-20 rc.53 核对
+
+继续保留，上游 rc.53 未在 OpenAI 兼容 embedding 透传路径补齐顶层 `model`。上游 `#8531`（`b69778632`）在 `relay/channel/openai/relay-openai.go` 仅于 `OaiStreamHandler` 增加 `WithFirstResponsePredicate`，`OpenaiHandler` 的 `case types.RelayFormatEmbedding:` 分支未受影响并自动合并，相关测试通过。
+
 ## 为什么要这个改动
 
 Dify 1.7.1 在「OpenAI-API-compatible」供应商里添加 `qwen3-embedding`（Endpoint 指向 8850 网关 `/v1/embeddings`）时，凭据校验报 `Credentials validation failed: invalid response`。

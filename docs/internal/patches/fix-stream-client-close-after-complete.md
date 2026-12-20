@@ -9,6 +9,10 @@
 | 状态 | `upstream-pending`（未提交） |
 | 上游 PR | 未提交 |
 
+## 2026-12-20 rc.53 核对
+
+仍为「上游部分修复」，继续保留本地 `eof` 兜底分支。上游 rc.53 的 `sr.Done()` 调用点仍仅有 `relay/channel/dify/relay-dify.go:240` 与 `relay/channel/openai/relay_responses.go:98`，Claude `message_stop` 仍只调用 `MarkCompleted()`。`relay/helper/stream_scanner.go` 自动合并了上游 `MarkNoEvent`（`d05ada256`）与 `WithFirstResponsePredicate`（`#8531`）；复核确认 0 事件流（`ResponseOutcome() == ""`）与 Claude/Bedrock 流中错误（`HasErrors() == true` / `MarkFailed`）均不会触发本地 `eof` 纠正，相关流式测试全部通过。
+
 ## 2026-11-28 rc.52 核对
 
 仍为「上游部分修复」，继续保留本地兜底分支。上游 rc.50–rc.52 未新增任何 `sr.Done()` 调用点（仍仅有 `relay/channel/dify/relay-dify.go:240` 与 `relay/channel/openai/relay_responses.go:98`），Claude `relay/channel/claude/relay-claude.go:109` / `relay_responses.go:116` 仍只调用 `MarkCompleted()`。`relay/helper/stream_scanner.go` 仅自动合并了上游 `#8271` 的 `keepAliveWriter(c)` 变更，完成态客户端断开纠正逻辑无冲突，测试通过。
