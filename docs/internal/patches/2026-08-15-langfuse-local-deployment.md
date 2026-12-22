@@ -498,3 +498,35 @@ SELECT request_id FROM newapi.logs WHERE type IN (2,5)
 - 切换：compose 未改。`docker pull ghcr.io/flintylemming/new-api-enterprise:internal-custom` 后确认本地 image `sha256:e5ce5641f030…`（revision `397c777d478c6b8a71191113ebe945c97d75bf85`，version `v1.0.0-rc.53-internal.20261220`）；09:36:57–09:37:37 UTC 执行与 §21 相同的 `docker compose -f /home/flintylemming/appdata/8850-new-api/compose.yaml up -d --no-deps --wait --wait-timeout 180 new-api`，新容器 `2e341b9e5d0b` 于 09:37:06 UTC 启动，主库迁移约 3 秒就绪，healthy，重启 0 次；PostgreSQL（`2f1fb5901cc0`）、ClickHouse（`01f3dab01923`）、Redis（`1c8098576cc9`）容器 ID 不变，未重建。
 - 验证：`/api/status` 返回 HTTP 200、响应头 `X-New-Api-Version: v1.0.0-rc.53-internal.20261220`、JSON `success: true` 与 `version: "v1.0.0-rc.53-internal.20261220"`；首页 `GET /` HTTP 200。生产库 `--schema-only` 与 `schema-before.sql` 对比一致（无表结构变更）。切换后约 2.5 分钟内（`oneapi-20261220173706.log`，截至 09:39:32 UTC）127 个请求 HTTP 200（含线上 `POST /v1/chat/completions`、`/api/status`、`/api/pricing`、`/api/usage/token/`、`/v1/models` 与首页），0 条 `[FATAL]`；6 个 404 与 6 条 `[ERR]` 全部为已有类别（`user 422` 的 `deepseek-v4-flash-0731` ×3 与 `qwen3.8-27b` ×3 未配置分组）。
 - 回滚：`docker tag ghcr.io/flintylemming/new-api-enterprise:internal-custom-7836bd6 ghcr.io/flintylemming/new-api-enterprise:internal-custom && docker compose -f /home/flintylemming/appdata/8850-new-api/compose.yaml up -d --no-deps --wait --wait-timeout 180 new-api`。本次无数据库 schema 变更；不要自动恢复数据库备份。
+
+## 32. 2026-12-21 DeepSeek 活跃模型长上下文计费阈值由 256k 放宽至 500k
+
+- 背景与范围：将 8850 `new-api` 上渠道 #44 / #45 当前活跃的 4 个 DeepSeek 映射模型（均映射至上游 vLLM `DeepSeek-V4.1-Flash-1214`）的长上下文阶梯阈值由 `256000` 放宽至 `500000` tokens，其余规则（`Asia/Shanghai` 工作日 09:00–18:00 峰时 / 其余谷时、峰 3 / 10、谷 0.2 / 0.4、`cc * 0` 缓存写入免费）不变。仅修改 PostgreSQL `options` 表的 `billing_setting.billing_expr` 中 4 个活跃键：`llm-prime`、`deepseek-flash`、`deepseek-v4.1-flash-1214`、`llm-prime-256k`。其余 9 个键全部保持原样，包括已停用但仍保留 `len <= 256000` 的 `deepseek-v4-flash-0731`、`glm-5.3-flash`，以及 `gpt-6-astra`、`gpt-image-2`、`gpt-image-2.5-flare`、`gpt-image-2.5-sunburst`、`jev-latest`、`kev-latest`、`qwen-image-2.1`；`billing_setting.billing_mode`、旧倍率表、渠道配置与代码/镜像均未改动，未重启任何容器（`new-api` 仍为 §31 启动的 `2e341b9e5d0b`，启动于 `2026-12-20T09:37:06Z`，重启 0 次，healthy）。变更前已确认原 7810 `model-dynamic-control` 已下线归档，无自动化进程写入 `options`。
+- 改动：上述 4 个模型的表达式由 `sha256[:12]=d1228c4ea08d`（两处 `len <= 256000`）统一更新为 `sha256[:12]=c605800dfb45`（仅将两处 `len <= 256000` 替换为 `len <= 500000`）：
+
+  ```
+  is_workday("Asia/Shanghai") && hour("Asia/Shanghai") >= 9 && hour("Asia/Shanghai") < 18 ? (len <= 500000 ? tier("peak_standard", p * 3 + c * 3 + cc * 0) : tier("peak_long_context", p * 10 + c * 10 + cc * 0)) : (len <= 500000 ? tier("off_peak_standard", p * 0.2 + c * 0.2 + cc * 0) : tier("off_peak_long_context", p * 0.4 + c * 0.4 + cc * 0))
+  ```
+
+- 上线前验证与彩排：
+  - Go 计费引擎预检：通过 `billing_setting.SmokeTestExpr`、`billingexpr.CompileFromCache`、`billingexpr.UsedVars` 与 `service.BuildTieredTokenParams`（同时覆盖 OpenAI 包含缓存与 Anthropic 不含缓存语义，`c=1000`、`cc=5000` 验证 `cc * 0` 不计费），在峰时（工作日 10:00 CST）与谷时（工作日 20:00 CST 及周日 10:00 CST）核对 `len = 256000 / 256001 / 500000 / 500001` 全部 12 组边界均通过：峰时 `256000 -> peak_standard (quota 378000)`、`256001 -> peak_standard (378002)`、`500000 -> peak_standard (744000)`、`500001 -> peak_long_context (2480005)`；谷时 `256000 -> off_peak_standard (25200)`、`256001 -> off_peak_standard (25200)`、`500000 -> off_peak_standard (49600)`、`500001 -> off_peak_long_context (99200)`；实时 `billingexpr.ComputeTieredQuota`（2026-12-21 19:01 CST 谷时）结果一致。
+  - 前端求值器与可视化编辑器预检（`web/src/features/pricing/lib/billing-expression/`）：编译通过，可视化文档往返字节级一致，`500000` / `500001` 边界分档正确。
+  - PostgreSQL 回滚事务彩排：`BEGIN;` 内以 CAS `WHERE`（校验 4 个键均严格等于旧 `256000` 表达式 `d1228c4ea08d`）执行 `jsonb ||`，命中 `UPDATE 1`，逐键比对 13 个键确认仅 4 个目标键变更、其余 9 个键未变；同事务内试跑回滚 CAS `UPDATE` 同样命中 `UPDATE 1` 且 `value::jsonb` 与原值完全一致，随后 `ROLLBACK`。
+- 备份目录：`/home/flintylemming/appdata/8850-new-api/backups/deepseek-500k-20261221/`（`/home/flintylemming/appdata -> /mnt/extend/appdata`，目录 `700`、文件 `600`）：
+  - `options-before.sql`（`pg_dump -U root -d newapi -t public.options --data-only --column-inserts`，26497 字节，120 行，含 63 条 `INSERT INTO public.options` 与变更前 `256000` 表达式）；
+  - `rollback.sql`（3698 字节，单事务 CAS 回滚 SQL，将 4 个键从 `500000` 恢复回 `256000`）。
+- 执行与同步：**2026-12-21T11:03:23Z**（北京 19:03:23 CST）在 8850 PostgreSQL 单事务执行 CAS `UPDATE options SET value = (value::jsonb || jsonb_build_object(...))::text WHERE key = 'billing_setting.billing_expr' AND ...`（4 个键旧值均匹配 `d1228c4ea08d`），确认 `UPDATE 1` 后 `COMMIT`。未重启容器；**2026-12-21T11:03:38Z**（提交后 15 秒）常规 60 秒 `SyncOptions` 周期完成同步（容器日志 `[SYS] 2026/12/21 - 19:03:38 | syncing options from database`），无任何选项重载或计费错误（`11:03:00Z` 后的 `[ERR]` 仅原有 `user 422` 请求已下线模型 `deepseek-v4-flash-0731` / `qwen3.8-27b` 的无分组报错）。
+- 验证：
+  - `GET http://127.0.0.1:8850/api/pricing`（`2026-12-21T11:04:27Z` 核对，`success: true`，共 14 个模型）：仅 `llm-prime`、`deepseek-flash`、`deepseek-v4.1-flash-1214`、`llm-prime-256k` 四个模型的 `billing_expr` 更新为 `len <= 500000`（`sha256[:12]=c605800dfb45`，`billing_mode: "tiered_expr"`），其余 10 个模型的计费配置与表达式完全不变。
+  - ClickHouse `newapi.logs` 消费日志抽查（`type=2`，`2026-12-21 11:03:38–11:05:58 UTC`）：同步瞬间在途的 2 条旧快照请求（`202612211103370143957918268d9d6wNyF0Dbo`、`202612211103377148156068268d9d688KfbSZo`，均发起于 `11:03:37Z` 同步前）按冻结快照以 `d1228c4ea08d` 结算；自 `11:03:43 UTC` 首条新请求起，73 条 `llm-prime`（渠道 44，谷时）消费日志的 `other.expr_b64` 全部解码为新 `500000` 表达式（`sha256[:12]=c605800dfb45`），`matched_tier` 均为 `off_peak_standard`，`quota` 核对 `73/73` 零偏差。代表样本：
+    - 首条新规则请求 `202612211103422090740048268d9d6mKs3d3eZ`（`11:03:43 UTC`，`/v1/messages`，`prompt_tokens=197030`，含 `cr=196160`、`cc=832`，`completion_tokens=359`，`group_ratio=1`）：`((197030 - 832) + 359) * 0.2 / 1e6 * 500000 = 19655.7 -> 19656`（实记 `19656`）；
+    - 观察窗口最大输入 `202612211103581831245448268d9d6IkAC1nAq`（`11:04:10 UTC`，`prompt_tokens=200626`，`cc=1152`，`completion_tokens=6596`）：`((200626 - 1152) + 6596) * 0.1 = 20607.0 -> 20607`（实记 `20607`）；
+    - 高缓存写入样本（`11:05:13 UTC`，`prompt_tokens=131369`，`cc=4800`，`completion_tokens=347`）：`((131369 - 4800) + 347) * 0.1 = 12691.6 -> 12692`（实记 `12692`，验证 `cc * 0` 生效）。
+  - 观察窗口内尚未出现 `256000 < prompt_tokens <= 500000` 或 `> 500000` 的线上请求，也暂无另外 3 个模型的线上流量（3 个模型的表达式已在 PostgreSQL 与 `/api/pricing` 内存态验证与 `llm-prime` 完全一致）。
+- 回滚：优先执行精确 CAS 回滚 SQL（仅恢复 4 个键，不覆盖 `HolidayCalendar` 等其他选项），随后等待最多 60 秒（`SYNC_FREQUENCY`）并复核 `GET http://127.0.0.1:8850/api/pricing`：
+
+  ```bash
+  docker exec -i new-api-postgres psql -v ON_ERROR_STOP=1 -U root -d newapi < /home/flintylemming/appdata/8850-new-api/backups/deepseek-500k-20261221/rollback.sql
+  ```
+
+  完整 `options` 表备份位于同目录 `options-before.sql`（仅作兜底参考，不要整表直接覆盖，以免冲掉后续其他选项变更）。
