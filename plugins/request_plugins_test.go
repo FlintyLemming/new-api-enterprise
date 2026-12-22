@@ -23,6 +23,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
+	"github.com/tidwall/sjson"
 )
 
 // runRequestPlugin validates config against the plugin's schema, as the host
@@ -540,6 +541,164 @@ func TestImageCompressPlugin(t *testing.T) {
 	}
 }
 
+func TestImageBudgetPlugin(t *testing.T) {
+	const removed = "[old image]"
+	// Every image is 1,000,000 bytes decoded. The budget holds four, and
+	// images go two at a time.
+	const config = `{"maxBytes": 4000000, "batchPercent": 50, "placeholder": "` + removed + `"}`
+	image := func(index int, path string) jsplugin.TransformMedia {
+		return jsplugin.TransformMedia{Index: index, Path: path, MimeType: "image/png", Bytes: 1000, Width: 500, Height: 500}
+	}
+	run := func(t *testing.T, body string, media []jsplugin.TransformMedia) (string, jsplugin.TransformResult) {
+		t.Helper()
+		result := runRequestPlugin(t, "image-budget", "outbound", config, jsplugin.TransformRequest{Body: json.RawMessage(body), Media: media})
+		require.Equal(t, "continue", result.Action)
+		patched, _ := applyEffects(t, body, result)
+		return patched, result
+	}
+
+	// A chat of n turns, each a tool screenshot the client attaches as a user
+	// message and the model's answer; the last turn is not answered yet.
+	conversation := func(n int) (string, []jsplugin.TransformMedia) {
+		var messages []string
+		var media []jsplugin.TransformMedia
+		for i := range n {
+			if i > 0 {
+				messages = append(messages, `{"role": "assistant", "content": "ok"}`)
+			}
+			messages = append(messages, fmt.Sprintf(`{"role": "user", "content": [{"type": "text", "text": "shot"}, {"type": "image_url", "image_url": {"url": "[media:%d]"}}]}`, i))
+			media = append(media, image(i, fmt.Sprintf("/messages/%d/content/1/image_url/url", 2*i)))
+		}
+		return `{"model": "gpt-test", "messages": [` + strings.Join(messages, ",") + `]}`, media
+	}
+	for _, tc := range []struct{ images, removed int }{{4, 0}, {5, 2}, {6, 2}, {7, 4}, {8, 4}, {9, 6}} {
+		t.Run(fmt.Sprintf("%d images lose the oldest %d", tc.images, tc.removed), func(t *testing.T) {
+			body, media := conversation(tc.images)
+			patched, result := run(t, body, media)
+			for i := range tc.images {
+				part := gjson.Get(patched, fmt.Sprintf("messages.%d.content.1", 2*i))
+				if i < tc.removed {
+					assert.JSONEq(t, `{"type": "text", "text": "`+removed+`"}`, part.Raw, i)
+				} else {
+					assert.Equal(t, fmt.Sprintf("[media:%d]", i), part.Get("image_url.url").Str, i)
+				}
+			}
+			assert.Equal(t, tc.removed > 0, result.Notice != nil)
+		})
+	}
+
+	// Each body holds six images over the budget, so the first two go unless
+	// the case says otherwise.
+	formats := []struct {
+		name    string
+		body    string
+		paths   []string
+		removed map[string]string
+	}{
+		{
+			name: "claude images, those in a tool result included",
+			body: `{"messages": [
+				{"role": "user", "content": [{"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "[media:0]"}}]},
+				{"role": "assistant", "content": [{"type": "tool_use", "id": "t1", "name": "shot", "input": {}}]},
+				{"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1", "content": [{"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "[media:1]"}}, {"type": "text", "text": "keep"}]}]},
+				{"role": "assistant", "content": "ok"},
+				{"role": "user", "content": [{}, {}, {}, {}]}]}`,
+			paths: []string{"/messages/0/content/0/source/data", "/messages/2/content/0/content/0/source/data", "/messages/4/content/0/source/data", "/messages/4/content/1/source/data", "/messages/4/content/2/source/data", "/messages/4/content/3/source/data"},
+			removed: map[string]string{
+				"messages.0.content.0":           `{"type": "text", "text": "` + removed + `"}`,
+				"messages.2.content.0.content.0": `{"type": "text", "text": "` + removed + `"}`,
+			},
+		},
+		{
+			name: "responses messages and tool outputs",
+			body: `{"input": [
+				{"role": "user", "content": [{"type": "input_image", "image_url": "[media:0]"}]},
+				{"type": "function_call", "call_id": "c1", "name": "shot", "arguments": "{}"},
+				{"type": "function_call_output", "call_id": "c1", "output": [{"type": "input_image", "image_url": "[media:1]"}]},
+				{"role": "assistant", "content": [{"type": "output_text", "text": "ok"}]},
+				{"role": "user", "content": [{}, {}, {}, {}]}]}`,
+			paths: []string{"/input/0/content/0/image_url", "/input/2/output/0/image_url", "/input/4/content/0/image_url", "/input/4/content/1/image_url", "/input/4/content/2/image_url", "/input/4/content/3/image_url"},
+			removed: map[string]string{
+				"input.0.content.0": `{"type": "input_text", "text": "` + removed + `"}`,
+				"input.2.output.0":  `{"type": "input_text", "text": "` + removed + `"}`,
+			},
+		},
+		{
+			name: "gemini parts",
+			body: `{"contents": [
+				{"role": "user", "parts": [{"inlineData": {"mimeType": "image/png", "data": "[media:0]"}}, {"inlineData": {"mimeType": "image/png", "data": "[media:1]"}}]},
+				{"role": "model", "parts": [{"text": "ok"}]},
+				{"role": "user", "parts": [{}, {}, {}, {}]}]}`,
+			paths: []string{"/contents/0/parts/0/inlineData/data", "/contents/0/parts/1/inlineData/data", "/contents/2/parts/0/inlineData/data", "/contents/2/parts/1/inlineData/data", "/contents/2/parts/2/inlineData/data", "/contents/2/parts/3/inlineData/data"},
+			removed: map[string]string{
+				"contents.0.parts.0": `{"text": "` + removed + `"}`,
+				"contents.0.parts.1": `{"text": "` + removed + `"}`,
+			},
+		},
+		{
+			name: "the newest input keeps its images, over the budget or not",
+			body: `{"messages": [
+				{"role": "user", "content": [{"type": "image_url", "image_url": {"url": "[media:0]"}}]},
+				{"role": "assistant", "content": "ok"},
+				{"role": "user", "content": [{}, {}, {}, {}, {}]}]}`,
+			paths:   []string{"/messages/0/content/0/image_url/url", "/messages/2/content/0/image_url/url", "/messages/2/content/1/image_url/url", "/messages/2/content/2/image_url/url", "/messages/2/content/3/image_url/url", "/messages/2/content/4/image_url/url"},
+			removed: map[string]string{"messages.0.content.0": `{"type": "text", "text": "` + removed + `"}`},
+		},
+		{
+			name: "the last question keeps its images while the model works on it",
+			body: `{"messages": [
+				{"role": "user", "content": [{}, {}]},
+				{"role": "assistant", "content": null, "tool_calls": []},
+				{"role": "tool", "tool_call_id": "c1", "content": [{}, {}, {}, {}]}]}`,
+			paths:   []string{"/messages/0/content/0/image_url/url", "/messages/0/content/1/image_url/url", "/messages/2/content/0/image_url/url", "/messages/2/content/1/image_url/url", "/messages/2/content/2/image_url/url", "/messages/2/content/3/image_url/url"},
+			removed: map[string]string{},
+		},
+		{
+			name: "a long run of tool calls loses its older images, not those of the question",
+			body: `{"messages": [
+				{"role": "user", "content": [{}]},
+				{"role": "assistant", "content": null, "tool_calls": []},
+				{"role": "tool", "tool_call_id": "c1", "content": [{}, {}, {}]},
+				{"role": "assistant", "content": null, "tool_calls": []},
+				{"role": "tool", "tool_call_id": "c2", "content": [{}, {}]}]}`,
+			paths: []string{"/messages/0/content/0/image_url/url", "/messages/2/content/0/image_url/url", "/messages/2/content/1/image_url/url", "/messages/2/content/2/image_url/url", "/messages/4/content/0/image_url/url", "/messages/4/content/1/image_url/url"},
+			removed: map[string]string{
+				"messages.2.content.0": `{"type": "text", "text": "` + removed + `"}`,
+				"messages.2.content.1": `{"type": "text", "text": "` + removed + `"}`,
+			},
+		},
+		{
+			name:    "an image outside a conversation stays",
+			body:    `{"image": ["[media:0]", "[media:1]", "[media:2]", "[media:3]", "[media:4]", "[media:5]"]}`,
+			paths:   []string{"/image/0", "/image/1", "/image/2", "/image/3", "/image/4", "/image/5"},
+			removed: map[string]string{},
+		},
+	}
+	for _, tc := range formats {
+		t.Run(tc.name, func(t *testing.T) {
+			var media []jsplugin.TransformMedia
+			for i, path := range tc.paths {
+				media = append(media, image(i, path))
+			}
+			patched, _ := run(t, tc.body, media)
+			want := tc.body
+			for path, part := range tc.removed {
+				var err error
+				want, err = sjson.SetRaw(want, path, part)
+				require.NoError(t, err)
+			}
+			assert.JSONEq(t, want, patched)
+		})
+	}
+
+	t.Run("only images with a known size count", func(t *testing.T) {
+		body, media := conversation(6)
+		media[4].MimeType, media[5].Width, media[5].Height = "application/pdf", 0, 0
+		patched, _ := run(t, body, media)
+		assert.JSONEq(t, body, patched)
+	})
+}
+
 // moderationCall is one request the fake moderation API received.
 type moderationCall struct {
 	Authorization string
@@ -976,7 +1135,7 @@ func TestAutoReasoningDefaultRules(t *testing.T) {
 }
 
 func TestBuiltInRequestPluginSamples(t *testing.T) {
-	for _, key := range []string{"auto-reasoning", "content-moderation", "image-compress", "param-override", "request-filter", "request-redact"} {
+	for _, key := range []string{"auto-reasoning", "content-moderation", "image-budget", "image-compress", "param-override", "request-filter", "request-redact"} {
 		t.Run(key, func(t *testing.T) {
 			plugin, found := jsplugin.DefaultRegistry.Generation().Get(key)
 			require.True(t, found)
