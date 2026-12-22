@@ -55,6 +55,7 @@
 | `fix/embedding-response-model` | OpenAI 兼容 embedding 响应缺顶层 `model` 时用上游模型名补齐，修复 Dify 1.7.1 OpenAI-API-compatible 插件凭据校验 `invalid response` | `upstream-pending` | 未提交 | `7c99f406c`（`0f6c8e527`） | 2026-12-01 | [详情](patches/fix-embedding-response-model.md) |
 | `fix/sync-task-log-tokens` | 提交时即成功的任务把结算后的 `input_tokens` / `output_tokens` 用量事实写进日志 `prompt_tokens` / `completion_tokens`，TypeSafe `jev-*` 日志的 Token 列不再是"-" | `internal-only` | 未提交 | `b9da8f370`（`96c9f7aaf`） | 2026-12-03 | [部署台账 §28](patches/2026-08-15-langfuse-local-deployment.md#28-2026-12-03-同步任务日志-token-列上线)（尚无独立 `patches/` 文档） |
 | `fix/split-critical-rate-limit` | 将 `POST /api/user/auth/refresh`（`AR`）与 `GET /api/usage/token/`（`TU`）从 `CriticalRateLimit`（`CT`）拆出至独立 300/600s 限流桶；前端补齐 429 本地化、`Retry-After` 刷新冷却、fail-closed 守卫与停止 TanStack Query 429 重试 | `upstream-pending` | 未提交 | `e9be81fa8`（`bb4503681`） | 2026-12-20 | [部署台账 §30](patches/2026-08-15-langfuse-local-deployment.md#30-2026-12-20-拆分关键接口限流桶与前端-429-修复上线)（尚无独立 `patches/` 文档） |
+| —（直接提交） | 内置请求插件 `image-budget`：请求内图片解码总量超限时，从最早的图片起成批换成文字说明，避免 vLLM `VLLM_MAX_MEDIA_REQUEST_DECODE_BYTES` 400 | `internal-only` | 未提交 | `9280d4d26` | 2026-12-22 | [部署台账 §33](patches/2026-08-15-langfuse-local-deployment.md#33-2026-12-22-图片总量预算插件上线)（尚无独立 `patches/` 文档） |
 
 ## 已归档
 

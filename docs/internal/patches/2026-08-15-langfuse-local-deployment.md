@@ -530,3 +530,23 @@ SELECT request_id FROM newapi.logs WHERE type IN (2,5)
   ```
 
   完整 `options` 表备份位于同目录 `options-before.sql`（仅作兜底参考，不要整表直接覆盖，以免冲掉后续其他选项变更）。
+
+## 33. 2026-12-22 图片总量预算插件上线
+
+- 背景：用户 `liuyun` 的 opencode 会话（渠道 #44，`llm-prime`）在 `2026-12-22 01:48:28–01:50:03 UTC` 连续 6 次返回 400：`Request decoded media exceeds VLLM_MAX_MEDIA_REQUEST_DECODE_BYTES=715827880 (719205504 bytes)`。同类报错此前还有 12-10 的 12 次、12-15 的 36 次、12-16 的 36 次。vLLM 对请求内每张图按 `宽 × 高 × 4` 累加，与文件大小无关，1920×1080 最多 86 张；代理客户端每轮重发全部历史截图，超限后重试无效。渠道 #44 已绑定的 `image-compress`（`rp_bcycaz2q`，`maxSide` 2048、`minBytes` 20 MiB）按单张判断，1080p 截图不触发，6 次请求的 `effects` 均为 0。
+- 未调高 vLLM 上限的原因：该上限来自上游安全修复 vllm-project/vllm#61226，防止单请求耗尽 API 服务主机内存。同版本镜像（v0.35.0，无 GPU 临时容器）实测，86 张 1080p 内存峰值 1.58 GiB，258 张（2 GiB 上限）4.51 GiB；调高还需重建 vLLM 容器，上次冷启动约 18.5 分钟。
+- 改动：新增内置请求插件 `image-budget` 1.0.0（`plugins/tasks/image-budget/`，功能提交 `9280d4d26`，直接提交到 `internal-custom`）。在 `outbound` 阶段累加图片解码量，超过 `maxBytes`（默认 660000000）时从最早的图片开始换成文字说明；按 `batchPercent`（默认 25%）成批移除，两批之间移除的图片不变，以保住上游前缀缓存；最后一条用户消息和模型最近一次输出之后的图片不动。`optional: true`，插件失败时请求照原样发出。
+- 上线方式：**未构建镜像、未打 tag、未重启容器**。`new-api` 仍为 §31 的镜像（`v1.0.0-rc.53-internal.20261220`），插件以数据库覆盖层写入 PostgreSQL：
+  - `2026-12-22T02:48:06Z` 写入 `task_plugins`（`source_hash` `42b00c030961…`，与仓库文件一致），等待超过一个 30 秒插件同步周期，无加载错误；
+  - 随后在 `options.request_plugin_setting.instances` 追加实例 `rp_imgbudgt`（`Image budget (vLLM ch44/45)`，默认配置），`02:49:12Z` 前完成同步；
+  - `2026-12-22T02:49:12Z` 绑定渠道：#44 `request_plugins` 为 `["rp_bcycaz2q","rp_imgbudgt"]`，#45 为 `["rp_imgbudgt"]`。更新均以旧值 CAS 校验，单事务执行。
+- 验证：
+  - `go test ./...` 55 个包通过。
+  - 隔离彩排：线上同一镜像 + PostgreSQL 15 + 模拟上游（图片检查用 vLLM 0.35.0 的 `ImageMediaIO` / `MediaDecodedBudget`），执行与线上相同的 SQL。启用前 #44、#45 的 87 张请求均返回与线上相同的 400；启用后 #44 的 5 / 79 张原样通过，87 张保留 67 张、130 张保留 70 张通过，#45 的 87 张保留 67 张通过。重复执行被 CAS 拦截，回滚后恢复原行为。
+  - 线上：截至 `02:51:56Z`，#44 有 208 个请求经过插件，全部为消费日志、`effects` 为 0，#44 / #45 自 `02:49:12Z` 起无错误日志；未触发时插件耗时中位数约 3 ms（119 个请求样本）。彩排中触发时插件耗时约 1.9–2.6 s。
+- 遗留：线上尚未出现超限请求，真实移除行为只在彩排中验证；#45 启用后尚无流量。最新一轮输入自身超限时不会移除，vLLM 仍会返回 400。以后镜像内置该插件后，数据库中的 1.0.0 仍优先生效，升级插件版本时需同时更新或删除数据库版本。
+- 备份与回滚：`/home/flintylemming/appdata/8850-new-api/backups/image-budget-20261222/`（目录 `700`、文件 `600`），含变更前的 `options` / `task_plugins` 导出、渠道设置、实例列表、三段变更 SQL 和 `rollback.sql`。回滚以 CAS 恢复两个渠道和实例列表并停用插件，无需重启；若之后改过这些设置则报错退出：
+
+  ```bash
+  docker exec -i new-api-postgres psql -v ON_ERROR_STOP=1 -U root -d newapi < /home/flintylemming/appdata/8850-new-api/backups/image-budget-20261222/rollback.sql
+  ```
